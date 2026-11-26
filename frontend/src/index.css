@@ -1,0 +1,88 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-[#06070B] text-white font-sans antialiased selection:bg-[#5D6BFF] selection:text-white;
+    overflow-x: hidden;
+  }
+}
+
+@layer components {
+  /* Floating dark glass card (matching reference dark side cards) */
+  .glass-card {
+    @apply bg-[#0E111B]/90 backdrop-blur-xl rounded-2xl p-5 border border-white/10
+           shadow-[0_20px_60px_-15px_rgba(0,0,0,0.75)] transition-all duration-300;
+  }
+
+  /* Center soft-lavender KYC verification stage (matching center hero card) */
+  .lavender-stage {
+    @apply bg-gradient-to-b from-[#F1EDFE] to-[#E6DFFA] text-[#0B0D14]
+           rounded-[32px] p-5 sm:p-7
+           shadow-[0_30px_90px_-15px_rgba(84,104,255,0.45)]
+           border border-white/80 relative overflow-hidden;
+  }
+
+  /* Primary white pill button (matching hero CTA) */
+  .pill-white {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-white text-[#06070B]
+           px-6 py-2.5 text-sm font-bold tracking-wide
+           hover:bg-[#EDE8FD] active:scale-[0.98]
+           disabled:opacity-40 disabled:cursor-not-allowed
+           transition-all duration-200 shadow-lg shadow-white/10;
+  }
+
+  /* Primary obsidian pill button (inside lavender card) */
+  .pill-dark {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-[#0B0D14] text-white
+           px-6 py-3 text-sm font-bold tracking-wide
+           hover:bg-[#1B1F33] active:scale-[0.98]
+           disabled:opacity-40 disabled:cursor-not-allowed
+           transition-all duration-200 shadow-md shadow-[#0B0D14]/20;
+  }
+
+  /* Electric indigo pill button */
+  .pill-indigo {
+    @apply inline-flex items-center justify-center gap-2 rounded-full
+           bg-gradient-to-r from-[#5D6BFF] to-[#444CE7] text-white
+           px-6 py-3 text-sm font-bold tracking-wide
+           hover:brightness-110 active:scale-[0.98]
+           disabled:opacity-40 disabled:cursor-not-allowed
+           transition-all duration-200 shadow-lg shadow-[#5D6BFF]/30;
+  }
+
+  .badge-pill {
+    @apply inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold tracking-wide;
+  }
+}
+
+/* Luminous hero aura matching reference radial indigo-violet glow */
+.hero-aura {
+  background:
+    radial-gradient(ellipse 68% 48% at 50% 42%, rgba(93, 107, 255, 0.42) 0%, rgba(47, 39, 152, 0.28) 42%, rgba(6, 7, 11, 0) 78%),
+    radial-gradient(circle at 22% 28%, rgba(68, 76, 231, 0.16) 0%, transparent 50%),
+    radial-gradient(circle at 80% 60%, rgba(93, 107, 255, 0.15) 0%, transparent 50%);
+}
+
+/* Camera ring states */
+.ring-live {
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.65), 0 18px 40px -10px rgba(16, 185, 129, 0.35);
+}
+.ring-spoof {
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.7), 0 18px 40px -10px rgba(239, 68, 68, 0.35);
+}
+.ring-detecting {
+  box-shadow: 0 0 0 3px rgba(93, 107, 255, 0.45), 0 18px 40px -10px rgba(47, 39, 152, 0.28);
+}
+
+/* Score bars inside lavender and dark cards */
+.score-track-light {
+  @apply h-2 rounded-full bg-[#0B0D14]/10 overflow-hidden;
+}
+.score-track-dark {
+  @apply h-2 rounded-full bg-white/10 overflow-hidden;
+}
+.score-fill {
+  @apply h-full rounded-full transition-all duration-500;
+}
