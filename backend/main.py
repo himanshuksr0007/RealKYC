@@ -1,4 +1,4 @@
-"""Single-origin RealKYC application for use on the capture device."""
+"""RealKYC API and optional locally served frontend."""
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from clerk_auth import CLERK_ROUTES, ISSUER
+from deployment import ALLOWED_HOSTS, FRONTEND_ORIGIN
 from routers import auth, health, identity, studio, workspace
 from storage import initialize
 
@@ -23,7 +24,7 @@ async def lifespan(_app):
 
 app = FastAPI(title="RealKYC API", version="2.0.0", docs_url=None, redoc_url=None,
               openapi_url=None, lifespan=lifespan)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]", "testserver"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 
 
 @app.exception_handler(RequestValidationError)
@@ -36,9 +37,16 @@ async def validation_error(_request, _error):
 async def protect_requests(request: Request, call_next):
     if request.method == "POST":
         origin = request.headers.get("origin")
+        same_host = False
+        if origin:
+            try:
+                parsed_origin = urlsplit(origin)
+                same_host = (parsed_origin.scheme in ("http", "https")
+                             and parsed_origin.netloc == request.headers.get("host"))
+            except ValueError:
+                pass
         if request.headers.get("sec-fetch-site") == "cross-site" or (
-            origin and (urlsplit(origin).scheme not in ("http", "https")
-                        or urlsplit(origin).netloc != request.headers.get("host"))
+            origin and origin != FRONTEND_ORIGIN and not same_host
         ):
             return JSONResponse({"detail": "Cross-origin requests are forbidden."}, status_code=403)
         length = request.headers.get("content-length")

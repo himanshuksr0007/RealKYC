@@ -1,0 +1,6 @@
+.git
+.env*
+.realkyc
+.venv
+frontend
+**/__pycache__

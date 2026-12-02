@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, post } from '../api'
+import { api, hostedDemo, post } from '../api'
 
 const TOOLS = [
   ['face', 'Selfie comparison'],
@@ -50,11 +50,11 @@ function PhotoCheck({ ready }) {
     })
   }}>
     <h2>Compare two face images</h2>
-    <p>A local model compares one face in each image. This similarity signal is for review. Each file can be up to 2.9 MB.</p>
+    <p>The face model compares one face in each image. This similarity signal is for review. Each file can be up to 2.9 MB.</p>
     {ready === false && <p className="error">The local face models need to be installed.</p>}
     <label className="field">Selfie<input required type="file" accept="image/jpeg,image/png,image/webp" capture="user" onChange={event => setSelfie(event.target.files[0])} /></label>
     <label className="field">Reference photo or ID image<input required type="file" accept="image/jpeg,image/png,image/webp" onChange={event => setReference(event.target.files[0])} /></label>
-    <label className="consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />I agree to compare these images on this device.</label>
+    <label className="consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />{hostedDemo ? 'I agree to send these sample images to the demo server for comparison.' : 'I agree to compare these images on this device.'}</label>
     <button className="button primary" disabled={!consent || ready !== true || action.busy}>{action.busy ? 'Comparing…' : 'Compare faces'}</button>
     <Result action={action}>{result => <><strong>{result.similar ? 'Similarity above the model threshold' : 'Similarity below the model threshold'}</strong><p>Cosine similarity {result.score} · Model threshold {result.threshold}</p></>}</Result>
   </form>
@@ -114,7 +114,7 @@ function XMLCheck({ ready }) {
     <p>Extract the XML from your UIDAI download on your device before selecting it here. The verifier checks the signature against the operator’s trusted UIDAI certificate.</p>
     {ready === false && <p className="error">A trusted UIDAI signing certificate is required to enable this check.</p>}
     <label className="field">Offline XML, up to 1 MB<input name="xml" type="file" accept=".xml,text/xml,application/xml" required /></label>
-    <label className="consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />I agree to local verification of this file.</label>
+    <label className="consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />{hostedDemo ? 'I agree to send this sample XML to the demo server for verification.' : 'I agree to local verification of this file.'}</label>
     <button className="button primary" disabled={!consent || ready !== true || action.busy}>Verify signature</button>
     <Result action={action}>{result => <><strong>Signature validated</strong><p>{result.masked_number}</p></>}</Result>
   </form>

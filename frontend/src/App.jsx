@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, post } from './api'
+import { api, hostedDemo, post } from './api'
 import { clerkKey, clerkRoutes, consumeAuthReturn, saveAuthReturn } from './authRoutes'
 import LivenessStep from './components/LivenessStep'
 import IDUploadStep from './components/IDUploadStep'
@@ -13,7 +13,7 @@ const STAGES = [
   { key: 'document', name: 'Document OCR', glyph: '▤', detail: 'Read the document number, name and date of birth from an image with local OCR.' },
   { key: 'audit', name: 'Evidence audit', glyph: '◎', detail: 'Cross-check anonymous camera and OCR signals, then sign the result into the local audit chain.' },
 ]
-const CAPABILITIES = ['Face screening', 'Document OCR', 'Signed audits', 'Local processing']
+const CAPABILITIES = ['Face screening', 'Document OCR', 'Signed audits', hostedDemo ? 'Synthetic demo' : 'Local processing']
 
 function Link({ to, go, children, ...props }) {
   return <a {...props} href={to} onClick={event => {
@@ -98,14 +98,14 @@ function Landing({ user, go }) {
     <main id="main" className="landing">
       <section className="hero wrap">
         <div className="hero-copy">
-          <p className="eyebrow"><span className="signal" /> LOCAL VIDEO IDENTITY</p>
+          <p className="eyebrow"><span className="signal" /> {hostedDemo ? 'HOSTED RESEARCH DEMO' : 'LOCAL VIDEO IDENTITY'}</p>
           <h1>Verify identity.<br /><em>Keep it private.</em></h1>
-          <p className="lede">Run camera screening, document OCR and evidence audits on the device in front of you.</p>
+          <p className="lede">{hostedDemo ? 'Explore camera screening, document OCR and signed audits with sample data. Verification runs on the demo server.' : 'Run camera screening, document OCR and evidence audits on the device in front of you.'}</p>
           <div className="actions">
             <Link className="button primary" to="/verify" go={go}>Start verification</Link>
             <a className="button secondary" href="#workflow">Explore the workflow</a>
           </div>
-          <div className="hero-meta"><span>ON-DEVICE PROCESSING</span><span>NO BIOMETRIC UPLOADS</span></div>
+          <div className="hero-meta"><span>{hostedDemo ? 'SERVER PROCESSING' : 'ON-DEVICE PROCESSING'}</span><span>{hostedDemo ? 'USE SAMPLE DATA' : 'NO BIOMETRIC UPLOADS'}</span></div>
         </div>
 
         <div className="scanner" data-mode={stage} onPointerMove={tilt}
@@ -399,8 +399,8 @@ function Verify({ go }) {
       <ol className="verify-steps surface panel">{stages.map(({ name, glyph }, index) => <li key={name} aria-current={step === index ? 'step' : undefined}><span aria-hidden="true">{step > index ? '✓' : glyph}</span>{name}</li>)}</ol>
       <section className="surface panel flow" key={step}>
         {step === -1 && <>
-          <h2>Before you begin</h2><p>RealKYC processes your camera frames and document image in memory on this device. Completed records retain anonymous check results and scores in your account’s audit log.</p>
-          <label className="consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /> <span>I agree to local processing of my camera frames and document image.</span></label>
+          <h2>Before you begin</h2><p>{hostedDemo ? 'RealKYC sends camera frames and the document image to the demo server for in-memory processing. Use a synthetic ID.' : 'RealKYC processes your camera frames and document image in memory on this device.'} Completed records retain anonymous check results and scores in your account’s audit log.</p>
+          <label className="consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /> <span>{hostedDemo ? 'I agree to send my camera frames and sample document image to the demo server.' : 'I agree to local processing of my camera frames and document image.'}</span></label>
           <button className="button primary" disabled={!consent || busy} onClick={begin}>{busy ? 'Starting…' : 'Begin verification'}</button>
         </>}
         {current === 'camera' && <LivenessStep run={run.id} nextLabel={nextLabel} onComplete={() => setStep(step + 1)} />}
@@ -434,7 +434,7 @@ export default function App() {
     api('/auth/me', { signal: controller.signal }).then(setUser).catch(problem => {
       if (!controller.signal.aborted) {
         setUser(null)
-        if (problem.status !== 401) setSessionError('The local service is unavailable. Reload to reconnect.')
+        if (problem.status !== 401) setSessionError(hostedDemo ? 'The verification server may be starting. Wait a minute, then reload.' : 'The local service is unavailable. Reload to reconnect.')
       }
     })
     const navigate = () => setPath(location.pathname)

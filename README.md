@@ -28,6 +28,19 @@ Put `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in the ignored `.
 
 Clerk sign-in requires internet access. RealKYC verifies the signed Clerk session, then opens its own HttpOnly session before loading the verification workspace. Clerk scripts load on the sign-in routes only. The existing local accounts remain available at `/local-login`, and their records stay associated with those accounts. Clerk account identities are linked by Clerk issuer and user ID.
 
+## Host a synthetic-data demo
+
+Use the local launcher for the on-device demonstration. In the hosted demo, Vercel forwards API requests to Render, where the camera frames and documents are processed in memory. Use synthetic identity documents. The optional Qwen service is part of the local setup.
+
+1. Push the source to GitHub. In Render, create a Web Service from the same repo. Pick **Docker**, leave Root Directory blank, use `./Dockerfile`, leave the Docker Command blank, and set the health-check path to `/api/health/`.
+2. In Vercel, import the repo with Root Directory `frontend` and framework **Vite**. The repository sets `npm ci`, `npm run build`, and output directory `build`.
+3. In Vercel, set `REALKYC_RENDER_URL` to the Render HTTPS service URL. In Render, set `REALKYC_FRONTEND_ORIGIN` to the stable Vercel HTTPS URL. Enter only the scheme and hostname in both values. Deploy the latest commit on both platforms after saving the values.
+4. Open `/api/health/` on the Vercel URL and wait for `"status":"ok"`. Then open `/local-register`, create a demo account, and select **Run sample audit**. Use the camera and a synthetic ID to test the full verification path separately.
+
+For hosted Clerk sign-in, set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` on both services and `CLERK_SECRET_KEY` on Render only. Use the configured frontend origin and set up the matching Clerk instance and OAuth providers. The two deployment URLs are enough for built-in account registration and sign-in.
+
+Render Free idles and uses ephemeral storage. Restarting or idling can erase demo accounts, workflows, and signed audits. For retention, attach a persistent disk and set `REALKYC_DATA_DIR` to a writable directory under the mount.
+
 ## Present the project
 
 1. Create a Clerk account or use [offline registration](http://127.0.0.1:8000/local-register) and open the dashboard.

@@ -9,6 +9,8 @@ from clerk_backend_api import AuthenticateRequestOptions, authenticate_request
 from dotenv import dotenv_values
 from fastapi import HTTPException, Request
 
+from deployment import FRONTEND_ORIGIN
+
 CONFIG = dotenv_values(Path(__file__).resolve().parents[1] / ".env")
 PUBLISHABLE_KEY = os.getenv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", CONFIG.get("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY") or "")
 SECRET_KEY = os.getenv("CLERK_SECRET_KEY", CONFIG.get("CLERK_SECRET_KEY") or "")
@@ -17,6 +19,7 @@ CLERK_ROUTES = {"/login", "/register", "/auth/complete", "/auth/sign-out"}
 LOCAL_ORIGINS = [
     f"http://{host}:{port}" for host in ("127.0.0.1", "localhost") for port in (8000, 5173)
 ]
+AUTHORIZED_ORIGINS = [*LOCAL_ORIGINS, FRONTEND_ORIGIN] if FRONTEND_ORIGIN else LOCAL_ORIGINS
 
 
 def issuer_from_key(key: str):
@@ -43,11 +46,11 @@ def verified_identity(request: Request):
         raise HTTPException(401, "Complete your Clerk sign-in to continue.")
     state = authenticate_request(request, AuthenticateRequestOptions(
         secret_key=SECRET_KEY or None, jwt_key=JWT_KEY or None,
-        authorized_parties=LOCAL_ORIGINS, accepts_token=["session_token"],
+        authorized_parties=AUTHORIZED_ORIGINS, accepts_token=["session_token"],
     ))
     claims = state.payload if state.is_signed_in else None
     if (
-        not claims or claims.get("iss") != ISSUER or claims.get("azp") not in LOCAL_ORIGINS
+        not claims or claims.get("iss") != ISSUER or claims.get("azp") not in AUTHORIZED_ORIGINS
         or not claims.get("sid") or claims.get("sts") == "pending"
         or not isinstance(claims.get("sub"), str) or not claims["sub"]
     ):
