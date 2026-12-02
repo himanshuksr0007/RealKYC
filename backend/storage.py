@@ -22,9 +22,6 @@ CREATE TABLE IF NOT EXISTS clerk_identities (
 CREATE TABLE IF NOT EXISTS logins (
     token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS auth_limits (
-    bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires INTEGER NOT NULL
-);
 CREATE TABLE IF NOT EXISTS workflow_policies (
     user_id INTEGER PRIMARY KEY REFERENCES users(id), revision INTEGER NOT NULL, policy TEXT NOT NULL
 );

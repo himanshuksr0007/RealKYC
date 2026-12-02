@@ -22,6 +22,8 @@ const appearance = {
     colorMutedForeground: '#b3a8ad',
     colorBorder: '#353035',
     borderRadius: '0.65rem',
+    fontSize: '0.875rem',
+    spacing: '0.875rem',
     fontFamily: '"Space Grotesk", system-ui, sans-serif',
   },
   elements: {
@@ -34,6 +36,9 @@ const appearance = {
     formFieldInput: 'clerk-field-input',
     formButtonPrimary: 'clerk-continue',
     footerActionLink: 'clerk-footer-link',
+    headerTitle: 'clerk-title',
+    main: 'clerk-main',
+    footer: 'clerk-footer',
   },
 }
 const localization = {
@@ -128,9 +133,6 @@ export default function ClerkAuth({ register, signingOut }) {
       signUpForceRedirectUrl={signUp} afterSignOutUrl="/">
       <section className="surface form-card clerk-embedded" aria-label={register ? 'Create an account' : 'Sign in'}>
         <AuthContent register={register} signingOut={signingOut} />
-        {!signingOut && <a className="local-auth-link" href={register ? '/local-register' : '/local-login'}>
-          {register ? 'Create a local account' : 'Use a local account'}
-        </a>}
       </section>
     </ClerkProvider>
   )

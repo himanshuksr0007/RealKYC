@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { api, hostedDemo, post } from './api'
-import { clerkKey, clerkRoutes, consumeAuthReturn, saveAuthReturn } from './authRoutes'
+import { clerkKey, clerkRoutes, saveAuthReturn } from './authRoutes'
 import LivenessStep from './components/LivenessStep'
 import IDUploadStep from './components/IDUploadStep'
 import WorkflowPreview from './components/WorkflowPreview'
@@ -200,38 +200,6 @@ function AuthLayout({ register, children }) {
     </div>
     {children}
   </main>
-}
-
-function LocalAuth({ register, go, onLogin }) {
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [visible, setVisible] = useState(false)
-  async function submit(event) {
-    event.preventDefault()
-    setError('')
-    setLoading(true)
-    try {
-      const fields = Object.fromEntries(new FormData(event.currentTarget))
-      onLogin(await post('/auth/' + (register ? 'register' : 'login'), fields), register)
-    } catch (problem) { setError(problem.message) }
-    finally { setLoading(false) }
-  }
-  return <form className="surface form-card" onSubmit={submit}>
-      <h2>{register ? 'Create an account' : 'Sign in'}</h2>
-      {register && <label className="field">Name<input name="name" autoComplete="name" maxLength="80" required /></label>}
-      <label className="field">Email<input type="email" name="email" autoComplete="email" maxLength="254" required /></label>
-      <label className="field" htmlFor="password">Password</label>
-      <div className="password">
-        <input id="password" name="password" type={visible ? 'text' : 'password'}
-          autoComplete={register ? 'new-password' : 'current-password'} minLength={register ? 10 : 1} maxLength="128"
-          aria-describedby={register ? 'password-help' : undefined} required />
-        <button type="button" className="text-button" onClick={() => setVisible(!visible)}>{visible ? 'Hide' : 'Show'}</button>
-      </div>
-      {register && <small id="password-help">Use at least 10 characters.</small>}
-      {error && <p role="alert" className="error">{error}</p>}
-      <button className="button primary full" disabled={loading}>{loading ? 'Please wait…' : register ? 'Create account' : 'Sign in'}</button>
-      <p>{register ? 'Already have an account? ' : 'New to RealKYC? '}<Link to={register ? '/local-login' : '/local-register'} go={go}>{register ? 'Sign in locally' : 'Create a local account'}</Link></p>
-    </form>
 }
 
 function useLoad(path) {
@@ -464,26 +432,19 @@ export default function App() {
     try {
       await post('/auth/logout')
       setUser(null)
-      go(user?.provider === 'clerk' ? '/auth/sign-out' : '/')
+      go('/auth/sign-out')
     } catch (problem) { setSessionError(problem.message) }
   }
 
   let screen
   if (path === '/') screen = <Landing user={user} go={go} />
-  else if (clerkKey && clerkRoutes.includes(path)) {
+  else if (clerkRoutes.includes(path)) {
     const register = path === '/register'
     screen = <AuthLayout register={register}>
-      <Suspense fallback={<div className="surface form-card" aria-busy="true"><h2>{register ? 'Create an account' : 'Sign in'}</h2><div className="clerk-placeholder" aria-hidden="true" /></div>}>
+      {clerkKey ? <Suspense fallback={<div className="surface form-card" aria-busy="true"><h2>{register ? 'Create an account' : 'Sign in'}</h2><div className="clerk-placeholder" aria-hidden="true" /></div>}>
         <ClerkAuth key={path} register={register} signingOut={path === '/auth/sign-out'} />
-      </Suspense>
+      </Suspense> : <section className="surface form-card"><h2>Sign-in unavailable</h2><p>Clerk has not been configured for this deployment.</p></section>}
     </AuthLayout>
-  } else if (['/login', '/register', '/local-login', '/local-register'].includes(path)) {
-    const register = path.endsWith('register')
-    screen = user
-      ? <main id="main" className="wrap workspace"><h1>You’re signed in.</h1><Link className="button primary" to="/dashboard" go={go}>Open dashboard</Link></main>
-      : <AuthLayout register={register}>
-        <LocalAuth key={path} register={register} go={go} onLogin={account => { setUser(account); setSessionError(''); go(consumeAuthReturn(), true) }} />
-      </AuthLayout>
   }
   else if (gated && !user) screen = <main id="main" className="wrap workspace"><p role="status">Opening your workspace…</p></main>
   else if (path === '/dashboard') screen = <Dashboard user={user} go={go} />
