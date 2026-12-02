@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { api, hostedDemo, post } from './api'
 import { clerkKey, clerkRoutes, consumeAuthReturn, saveAuthReturn } from './authRoutes'
 import LivenessStep from './components/LivenessStep'
@@ -14,6 +14,7 @@ const STAGES = [
   { key: 'audit', name: 'Evidence audit', glyph: '◎', detail: 'Cross-check anonymous camera and OCR signals, then sign the result into the local audit chain.' },
 ]
 const CAPABILITIES = ['Face screening', 'Document OCR', 'Signed audits', hostedDemo ? 'Synthetic demo' : 'Local processing']
+const ClerkAuth = lazy(() => import('./components/ClerkAuth'))
 
 function Link({ to, go, children, ...props }) {
   return <a {...props} href={to} onClick={event => {
@@ -190,7 +191,18 @@ function Landing({ user, go }) {
   )
 }
 
-function Auth({ register, go, onLogin }) {
+function AuthLayout({ register, children }) {
+  return <main id="main" className="wrap auth-layout">
+    <div className="auth-intro">
+      <p className="eyebrow">PERSONAL WORKSPACE</p>
+      <h1>{register ? 'Set up your workspace.' : 'Return to your workspace.'}</h1>
+      <p>One account for verification sessions and signed audit records.</p>
+    </div>
+    {children}
+  </main>
+}
+
+function LocalAuth({ register, go, onLogin }) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [visible, setVisible] = useState(false)
@@ -204,13 +216,7 @@ function Auth({ register, go, onLogin }) {
     } catch (problem) { setError(problem.message) }
     finally { setLoading(false) }
   }
-  return <main id="main" className="wrap auth-layout">
-    <div className="auth-intro">
-      <p className="eyebrow">PERSONAL WORKSPACE</p>
-      <h1>{register ? 'Set up your workspace.' : 'Return to your workspace.'}</h1>
-      <p>One account for local verification sessions and signed audit records.</p>
-    </div>
-    <form className="surface form-card" onSubmit={submit}>
+  return <form className="surface form-card" onSubmit={submit}>
       <h2>{register ? 'Create an account' : 'Sign in'}</h2>
       {register && <label className="field">Name<input name="name" autoComplete="name" maxLength="80" required /></label>}
       <label className="field">Email<input type="email" name="email" autoComplete="email" maxLength="254" required /></label>
@@ -226,7 +232,6 @@ function Auth({ register, go, onLogin }) {
       <button className="button primary full" disabled={loading}>{loading ? 'Please wait…' : register ? 'Create account' : 'Sign in'}</button>
       <p>{register ? 'Already have an account? ' : 'New to RealKYC? '}<Link to={register ? '/local-login' : '/local-register'} go={go}>{register ? 'Sign in locally' : 'Create a local account'}</Link></p>
     </form>
-  </main>
 }
 
 function useLoad(path) {
@@ -415,7 +420,7 @@ function Verify({ go }) {
 
 export default function App() {
   const root = useRef(null)
-  const [path, setPath] = useState(location.pathname)
+  const [path, setPath] = useState(() => location.pathname.replace(/\/$/, '') || '/')
   const [user, setUser] = useState(undefined)
   const [sessionError, setSessionError] = useState('')
   useMotion(root)
@@ -437,7 +442,7 @@ export default function App() {
         if (problem.status !== 401) setSessionError(hostedDemo ? 'The verification server may be starting. Wait a minute, then reload.' : 'The local service is unavailable. Reload to reconnect.')
       }
     })
-    const navigate = () => setPath(location.pathname)
+    const navigate = () => setPath(location.pathname.replace(/\/$/, '') || '/')
     const expire = () => setUser(null)
     window.addEventListener('popstate', navigate)
     window.addEventListener('realkyc:expired', expire)
@@ -465,9 +470,21 @@ export default function App() {
 
   let screen
   if (path === '/') screen = <Landing user={user} go={go} />
-  else if (['/login', '/register', '/local-login', '/local-register'].includes(path)) screen = user
-    ? <main id="main" className="wrap workspace"><h1>You’re signed in.</h1><Link className="button primary" to="/dashboard" go={go}>Open dashboard</Link></main>
-    : <Auth key={path} register={path.endsWith('register')} go={go} onLogin={account => { setUser(account); setSessionError(''); go(consumeAuthReturn(), true) }} />
+  else if (clerkKey && clerkRoutes.includes(path)) {
+    const register = path === '/register'
+    screen = <AuthLayout register={register}>
+      <Suspense fallback={<div className="surface form-card" aria-busy="true"><h2>{register ? 'Create an account' : 'Sign in'}</h2><div className="clerk-placeholder" aria-hidden="true" /></div>}>
+        <ClerkAuth key={path} register={register} signingOut={path === '/auth/sign-out'} />
+      </Suspense>
+    </AuthLayout>
+  } else if (['/login', '/register', '/local-login', '/local-register'].includes(path)) {
+    const register = path.endsWith('register')
+    screen = user
+      ? <main id="main" className="wrap workspace"><h1>You’re signed in.</h1><Link className="button primary" to="/dashboard" go={go}>Open dashboard</Link></main>
+      : <AuthLayout register={register}>
+        <LocalAuth key={path} register={register} go={go} onLogin={account => { setUser(account); setSessionError(''); go(consumeAuthReturn(), true) }} />
+      </AuthLayout>
+  }
   else if (gated && !user) screen = <main id="main" className="wrap workspace"><p role="status">Opening your workspace…</p></main>
   else if (path === '/dashboard') screen = <Dashboard user={user} go={go} />
   else if (path === '/verify') screen = <Verify go={go} />

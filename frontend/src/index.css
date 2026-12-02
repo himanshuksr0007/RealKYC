@@ -274,15 +274,9 @@ input::file-selector-button{background:#39202a;color:var(--accent);font:inherit;
 .upload{background:#ff566508;border:1px dashed #ff566565;border-radius:9px;padding:.8rem}
 .upload span{color:var(--muted);font-weight:400}
 .document-preview{display:block;max-width:100%;max-height:320px;object-fit:contain;margin:auto;border-radius:8px}
-.clerk-page{min-height:100svh;background:radial-gradient(ellipse at 50% 17%,#3c171f 0%,transparent 54%),#0b0b0e}
-.clerk-page-header{min-height:64px;display:flex;align-items:center}
-.clerk-page-content{display:flex;flex-direction:column;align-items:center;padding:clamp(.9rem,3vh,2.6rem) 1rem 2.5rem;gap:1rem}
-.clerk-brand{display:flex;align-items:center;gap:.6rem;font-weight:700;letter-spacing:.12em;color:#f5f0f1}
-.clerk-brand .brand-icon{color:#ff9aa4;border-color:#84505a;background:#2c161c}
-.clerk-brand b{color:#ff5665}
-.clerk-form-root{width:min(100%,430px)}
-.clerk-form-frame{width:100%;max-width:100%;border:1px solid #3e2d34;border-radius:17px;overflow:hidden;box-shadow:0 25px 70px #08060a9e}
-.clerk-form-card{width:100%;max-width:100%}
+.clerk-embedded .clerk-form-root,.clerk-embedded .clerk-form-frame{width:100%;max-width:100%;box-shadow:none;border:0;background:transparent}
+.clerk-embedded .clerk-form-card{width:100%;max-width:100%;padding:0;border:0;box-shadow:none;background:transparent}
+.clerk-placeholder{height:156px;border-block:1px solid var(--line);background:linear-gradient(var(--line) 0 0) left 0 top 39px/100% 1px no-repeat,linear-gradient(var(--line) 0 0) left 0 top 96px/100% 1px no-repeat}
 .clerk-form-frame .clerk-social-buttons{display:grid;grid-template-columns:repeat(auto-fit,minmax(52px,1fr));gap:.55rem}
 .clerk-form-frame .clerk-social-button{width:100%;min-height:42px;border:1px solid #52373f;background:#21171d;transition:background .2s,border-color .2s}
 .clerk-form-frame .clerk-social-button:hover{border-color:#ff5665;background:#382028}
@@ -292,10 +286,7 @@ input::file-selector-button{background:#39202a;color:var(--accent);font:inherit;
 .clerk-continue:hover{box-shadow:0 6px 19px #ff56654a;transform:translateY(-1px)}
 .clerk-continue:active{transform:scale(.98)}
 .clerk-footer-link,.local-auth-link{color:#ff9ca5}
-.local-auth-link{font-size:.89rem}
-.clerk-message{width:min(100%,430px);border:1px solid #3e2d34;border-radius:17px;background:#191519;padding:1.8rem}
-.clerk-message h1{font-size:1.65rem;margin-bottom:.9rem}
-.clerk-message p:last-child{margin-bottom:0}
+.local-auth-link{display:inline-block;margin-top:1rem;font-size:.89rem}
 @media(max-width:900px){
   .hero{gap:1rem}
   .hero h1{font-size:clamp(2.35rem,5.45vw,4.75rem)}

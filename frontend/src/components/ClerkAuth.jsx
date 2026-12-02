@@ -6,9 +6,6 @@ import { clerkKey, consumeAuthReturn } from '../authRoutes'
 
 const signIn = '/login'
 const signUp = '/register'
-const complete = '/auth/complete'
-const logout = '/auth/sign-out'
-const path = location.pathname.replace(/\/$/, '')
 const appearance = {
   theme: dark,
   options: { socialButtonsVariant: 'iconButton' },
@@ -92,16 +89,16 @@ function SessionTransition({ signingOut }) {
     return () => controller.abort()
   }, [isLoaded, isSignedIn, profileLoaded, user, signingOut, attempt, getToken, signOut])
 
-  return <div className="clerk-message">
-    <h1>{signingOut ? 'Signing out' : 'Opening your workspace'}</h1>
+  return <div aria-busy={!error}>
+    <h2>{signingOut ? 'Signing out' : 'Opening your workspace'}</h2>
     {error ? <>
       <p className="error" role="alert">{error}</p>
       <button className="button secondary" onClick={() => { setError(''); setAttempt(value => value + 1) }}>Try again</button>
-    </> : <p role="status">{signingOut ? 'Closing your Clerk session…' : 'Confirming your sign-in…'}</p>}
+    </> : <div className="clerk-placeholder" aria-hidden="true" />}
   </div>
 }
 
-function AuthContent() {
+function AuthContent({ register, signingOut }) {
   const { isLoaded, isSignedIn } = useAuth()
   const [slow, setSlow] = useState(false)
   useEffect(() => {
@@ -109,35 +106,32 @@ function AuthContent() {
     const timeout = setTimeout(() => setSlow(true), 12000)
     return () => clearTimeout(timeout)
   }, [isLoaded])
-  if (!isLoaded) return <div className="clerk-message">
-    <p role="status">{slow ? 'Clerk is taking longer than expected. Check your connection or use local sign-in.' : 'Loading secure sign-in…'}</p>
-    {slow && <a className="button secondary" href="/local-login">Use local sign-in</a>}
+  if (!isLoaded) return <div aria-busy={!slow}>
+    <h2>{signingOut ? 'Signing out' : register ? 'Create an account' : 'Sign in'}</h2>
+    {slow ? <>
+      <p className="error" role="alert">Clerk is taking longer than expected.</p>
+      <button className="button secondary" onClick={() => location.reload()}>Try again</button>
+    </> : <div className="clerk-placeholder" aria-hidden="true" />}
   </div>
-  if (path === logout) return <SessionTransition signingOut />
-  if (path === complete || isSignedIn) return <SessionTransition />
+  if (signingOut) return <SessionTransition signingOut />
+  if (isSignedIn) return <SessionTransition />
 
-  const register = path === signUp
-  return <>
-    <div className="clerk-brand">
-      <span className="brand-icon" aria-hidden="true">⌗</span>
-      <span>REAL<b>KYC</b></span>
-    </div>
-    {register
-      ? <SignUp routing="hash" signInUrl={signIn} forceRedirectUrl={complete} />
-      : <SignIn routing="hash" signUpUrl={signUp} forceRedirectUrl={complete} />}
-    <a className="local-auth-link" href={register ? '/local-register' : '/local-login'}>{register ? 'Create an offline account' : 'Use an existing local account'}</a>
-  </>
+  return register
+    ? <SignUp routing="hash" signInUrl={signIn} forceRedirectUrl={signUp} />
+    : <SignIn routing="hash" signUpUrl={signUp} forceRedirectUrl={signIn} />
 }
 
-export default function ClerkAuth() {
+export default function ClerkAuth({ register, signingOut }) {
   return (
     <ClerkProvider publishableKey={clerkKey} appearance={appearance} localization={localization} telemetry={false}
-      signInUrl={signIn} signUpUrl={signUp} signInForceRedirectUrl={complete}
-      signUpForceRedirectUrl={complete} afterSignOutUrl="/">
-      <main className="clerk-page" id="main">
-        <header className="clerk-page-header wrap"><a className="brand" href="/"><span className="brand-icon" aria-hidden="true">⌗</span><span>REAL<b>KYC</b></span></a></header>
-        <div className="clerk-page-content"><AuthContent /></div>
-      </main>
+      signInUrl={signIn} signUpUrl={signUp} signInForceRedirectUrl={signIn}
+      signUpForceRedirectUrl={signUp} afterSignOutUrl="/">
+      <section className="surface form-card clerk-embedded" aria-label={register ? 'Create an account' : 'Sign in'}>
+        <AuthContent register={register} signingOut={signingOut} />
+        {!signingOut && <a className="local-auth-link" href={register ? '/local-register' : '/local-login'}>
+          {register ? 'Create a local account' : 'Use a local account'}
+        </a>}
+      </section>
     </ClerkProvider>
   )
 }
