@@ -58,20 +58,23 @@ export default function LivenessStep({ run, nextLabel, onComplete }) {
           fail(capture.warning || NO_BLINK)
           return
         }
-        setView({
-          phase: 'blink',
-          message: capture.warning || 'Please blink',
-          seconds: Math.min(5, Math.ceil(remaining / 1000)),
-        })
+        const message = capture.warning || 'Please blink slowly'
+        const seconds = Math.min(5, Math.ceil(remaining / 1000))
+        setView(current => current.phase === 'blink' && current.message === message && current.seconds === seconds
+          ? current : { phase: 'blink', message, seconds })
       }
     }
 
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera access requires localhost and a supported browser.')
-      capture.stream = await navigator.mediaDevices.getUserMedia({
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera access requires HTTPS or localhost and a supported browser.')
+      const endpoint = '/runs/' + run
+      const streamRequest = navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       })
+      const attemptRequest = post(endpoint + '/camera-attempt', undefined, signal)
+        .then(result => ({ result }), error => ({ error }))
+      capture.stream = await streamRequest
       if (signal.aborted) {
         capture.stream.getTracks().forEach(track => track.stop())
         return
@@ -83,12 +86,15 @@ export default function LivenessStep({ run, nextLabel, onComplete }) {
       capture.watchdog = setTimeout(() => fail('No camera image was captured. Restart the camera and try again.'), 12000)
       await video.current.play()
       if (signal.aborted) return
-      const endpoint = '/runs/' + run
-      const { attempt } = await post(endpoint + '/camera-attempt', undefined, signal)
+      setView({ phase: 'assessing', message: 'Look at the camera and center your face.' })
+      clearTimeout(capture.watchdog)
+      capture.watchdog = setTimeout(() => fail('The camera check is taking too long to start. Please try again.'), 15000)
+      const { result, error } = await attemptRequest
       if (signal.aborted) return
+      if (error) throw error
+      const { attempt } = result
       clearTimeout(capture.watchdog)
       capture.watchdog = setTimeout(() => fail(capture.warning || 'Could not capture usable camera evidence. Please try again.'), 15000)
-      setView({ phase: 'assessing', message: 'Center your face and look at the camera.' })
 
       const canvas = document.createElement('canvas')
       const context = canvas.getContext('2d')
@@ -100,15 +106,20 @@ export default function LivenessStep({ run, nextLabel, onComplete }) {
         try {
           const feed = video.current
           if (feed?.readyState >= 2 && feed.videoWidth && feed.videoHeight) {
-            canvas.width = Math.min(feed.videoWidth, 480)
-            canvas.height = Math.max(1, Math.min(480, Math.round(feed.videoHeight * canvas.width / feed.videoWidth)))
+            const width = Math.min(feed.videoWidth, 480)
+            const height = Math.max(1, Math.min(480, Math.round(feed.videoHeight * width / feed.videoWidth)))
+            if (canvas.width !== width || canvas.height !== height) {
+              canvas.width = width
+              canvas.height = height
+            }
             context.drawImage(feed, 0, 0, canvas.width, canvas.height)
-            const result = await post(endpoint + '/frame', { attempt, image: canvas.toDataURL('image/jpeg', 0.83) }, signal)
+            const image = canvas.toDataURL('image/jpeg', 0.83)
+            const result = await post(endpoint + '/frame', { attempt, image }, signal)
             if (signal.aborted) return
             capture.warning = result.warning
             if (result.phase === 'passed' && result.ready) {
               stop()
-              setView({ phase: 'done', message: 'Blink detected. Camera check complete.' })
+              setView({ phase: 'done', message: 'Blink detected. Camera check complete.', image })
               return
             }
             if (result.phase === 'failed') {
@@ -116,7 +127,8 @@ export default function LivenessStep({ run, nextLabel, onComplete }) {
               return
             }
             if (result.phase === 'blink') showChallenge(result.remaining_ms)
-            else setView({ phase: 'assessing', message: result.warning })
+            else setView(current => current.phase === 'assessing' && current.message === result.warning
+              ? current : { phase: 'assessing', message: result.warning })
           }
           if (!signal.aborted) capture.frameTimer = setTimeout(tick, Math.max(0, 62 - (performance.now() - started)))
         } catch (problem) {
@@ -134,7 +146,8 @@ export default function LivenessStep({ run, nextLabel, onComplete }) {
     <h2>Camera check</h2>
     <p>Use even light, look into the camera, and blink when prompted.</p>
     <div className="viewfinder" data-phase={view.phase}>
-      <video ref={video} muted playsInline aria-label="Local camera preview" />
+      <video ref={video} muted playsInline autoPlay aria-label="Camera preview" />
+      {view.image && <img className="camera-preview" src={view.image} alt="Frame accepted by the camera check" />}
       <div className="target" aria-hidden="true" />
       <div className="camera-overlay">
         <strong role={view.phase === 'failed' ? 'alert' : 'status'}>{view.message}</strong>

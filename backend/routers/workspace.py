@@ -4,7 +4,7 @@ import logging
 import time
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from images import MAX_IMAGE, decode_image
@@ -58,8 +58,20 @@ def image_or_error(data, max_pixels):
         raise HTTPException(422, str(error))
 
 
+def prepare_model(stage):
+    try:
+        if stage == "camera":
+            with liveness.FACE_LOCK:
+                liveness.landmarker()
+        else:
+            with id_parser.OCR_LOCK:
+                id_parser.engine()
+    except Exception:
+        logger.exception("Could not prepare the %s model", stage)
+
+
 @router.post("/runs", status_code=201)
-def start(user=Depends(current_user)):
+def start(background_tasks: BackgroundTasks, user=Depends(current_user)):
     run_id = str(uuid4())
     now = int(time.time())
     with database(write=True) as db:
@@ -67,28 +79,26 @@ def start(user=Depends(current_user)):
         policy = studio.load_policy(db, user["id"])
         db.execute("INSERT INTO runs (id, user_id, expires, policy) VALUES (?, ?, ?, ?)",
                    (run_id, user["id"], now + 1800, canonical(policy)))
+    background_tasks.add_task(prepare_model, policy["capture_order"][0])
     return {"id": run_id, "workflow": policy}
 
 
 @router.post("/runs/{run_id}/camera-attempt", status_code=201)
 def start_camera_attempt(run_id: str, user=Depends(current_user)):
-    with database() as db:
-        run = get_run(db, run_id, user["id"])
-        require_first_stage(run, "camera", "document")
-    try:
-        with liveness.FACE_LOCK:
-            liveness.landmarker()
-    except (ValueError, RuntimeError, OSError):
-        logger.exception("Local blink model could not load")
-        raise HTTPException(503, "The local blink model could not load. Restart RealKYC and try again.")
     attempt = str(uuid4())
     with database(write=True) as db:
         run = get_run(db, run_id, user["id"])
         require_first_stage(run, "camera", "document")
         db.execute(
             "UPDATE runs SET face = NULL, camera_attempt = ?, camera_state = ? WHERE id = ?",
-            (attempt, canonical({"started": time.time()}), run_id),
+            (attempt, canonical({}), run_id),
         )
+    try:
+        with liveness.FACE_LOCK:
+            liveness.landmarker()
+    except (ValueError, RuntimeError, OSError):
+        logger.exception("Local blink model could not load")
+        raise HTTPException(503, "The local blink model could not load. Restart RealKYC and try again.")
     return {"attempt": attempt}
 
 
@@ -99,7 +109,7 @@ def check_attempt(run, attempt):
 
 
 @router.post("/runs/{run_id}/frame")
-def frame(run_id: str, payload: Frame, user=Depends(current_user)):
+def frame(run_id: str, payload: Frame, background_tasks: BackgroundTasks, user=Depends(current_user)):
     with database() as db:
         run = get_run(db, run_id, user["id"])
         check_attempt(run, payload.attempt)
@@ -119,11 +129,13 @@ def frame(run_id: str, payload: Frame, user=Depends(current_user)):
             (canonical(evidence) if done else None, None if finished else payload.attempt,
              None if finished else canonical(state), run_id),
         )
+    if done and run_policy(run)["capture_order"][0] == "camera":
+        background_tasks.add_task(prepare_model, "document")
     return {**result, "latency_ms": data["latency_ms"], "ready": done}
 
 
 @router.post("/runs/{run_id}/document")
-def document(run_id: str, payload: Document, user=Depends(current_user)):
+def document(run_id: str, payload: Document, background_tasks: BackgroundTasks, user=Depends(current_user)):
     with database(write=True) as db:
         run = get_run(db, run_id, user["id"])
         require_first_stage(run, "document", "face")
@@ -152,6 +164,8 @@ def document(run_id: str, payload: Document, user=Depends(current_user)):
         latest = get_run(db, run_id, user["id"])
         require_first_stage(latest, "document", "face")
         db.execute("UPDATE runs SET document = ? WHERE id = ?", (canonical(evidence) if not error else None, run_id))
+    if not error and policy["capture_order"][0] == "document":
+        background_tasks.add_task(prepare_model, "camera")
     return {**data, "name_similarity": similarity, "ready": not error, "warning": error}
 
 

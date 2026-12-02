@@ -5,8 +5,6 @@ import LivenessStep from './components/LivenessStep'
 import IDUploadStep from './components/IDUploadStep'
 import WorkflowPreview from './components/WorkflowPreview'
 import WorkflowMap from './components/WorkflowMap'
-import IdentityConsole from './components/IdentityConsole'
-import WorkflowStudio from './components/WorkflowStudio'
 
 const STAGES = [
   { key: 'camera', name: 'Camera screening', glyph: '⌗', detail: 'Local binary patterns and spatial frequencies measure face texture in the camera feed.' },
@@ -15,6 +13,8 @@ const STAGES = [
 ]
 const CAPABILITIES = ['Face screening', 'Document OCR', 'Signed audits', hostedDemo ? 'Synthetic demo' : 'Local processing']
 const ClerkAuth = lazy(() => import('./components/ClerkAuth'))
+const IdentityConsole = lazy(() => import('./components/IdentityConsole'))
+const WorkflowStudio = lazy(() => import('./components/WorkflowStudio'))
 
 function Link({ to, go, children, ...props }) {
   return <a {...props} href={to} onClick={event => {
@@ -391,6 +391,7 @@ export default function App() {
   const [path, setPath] = useState(() => location.pathname.replace(/\/$/, '') || '/')
   const [user, setUser] = useState(undefined)
   const [sessionError, setSessionError] = useState('')
+  const [sessionAttempt, setSessionAttempt] = useState(0)
   useMotion(root)
   function go(next, replace = false) {
     if (next === location.pathname && !location.hash) return
@@ -419,7 +420,7 @@ export default function App() {
       window.removeEventListener('popstate', navigate)
       window.removeEventListener('realkyc:expired', expire)
     }
-  }, [])
+  }, [sessionAttempt])
   const gated = ['/dashboard', '/verify', '/identity', '/studio'].includes(path) || /^\/audits(?:\/[^/]+)?$/.test(path)
   useEffect(() => {
     if (gated && user === null && !sessionError) {
@@ -446,7 +447,11 @@ export default function App() {
       </Suspense> : <section className="surface form-card"><h2>Sign-in unavailable</h2><p>Clerk has not been configured for this deployment.</p></section>}
     </AuthLayout>
   }
-  else if (gated && !user) screen = <main id="main" className="wrap workspace"><p role="status">Opening your workspace…</p></main>
+  else if (gated && !user) screen = <main id="main" className="wrap workspace">
+    {sessionError ? <><p className="error" role="alert">{sessionError}</p>
+      <button className="button secondary" onClick={() => { setUser(undefined); setSessionError(''); setSessionAttempt(value => value + 1) }}>Try again</button></>
+      : <p role="status">Opening your workspace…</p>}
+  </main>
   else if (path === '/dashboard') screen = <Dashboard user={user} go={go} />
   else if (path === '/verify') screen = <Verify go={go} />
   else if (path === '/identity') screen = <IdentityConsole />
@@ -473,8 +478,8 @@ export default function App() {
           : <Link className="button small secondary" to="/register" go={go}>Create account</Link>}
       </div>
     </header>
-    {sessionError && <p className="error wrap" role="alert">{sessionError}</p>}
-    {screen}
+    {sessionError && user && <p className="error wrap" role="alert">{sessionError}</p>}
+    <Suspense fallback={<main id="main" className="wrap workspace"><p role="status">Opening your workspace…</p></main>}>{screen}</Suspense>
     <footer className="wrap footer"><Brand go={go} /><span>On-device KYC research prototype</span></footer>
   </div>
 }

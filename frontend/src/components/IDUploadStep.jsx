@@ -1,6 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
 import { post } from '../api'
 
+async function prepareImage(file) {
+  if (file.type !== 'image/jpeg' || file.size < 1_000_000 || !window.createImageBitmap) return file
+  let bitmap
+  try {
+    bitmap = await createImageBitmap(file)
+    const scale = 1800 / Math.max(bitmap.width, bitmap.height)
+    if (scale >= 1) return file
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) return file
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const resized = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92))
+    return resized && resized.size < file.size ? resized : file
+  } catch {
+    return file
+  } finally {
+    bitmap?.close()
+  }
+}
+
 export default function IDUploadStep({ run, requireName, nextLabel, onComplete }) {
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState('')
@@ -8,6 +31,7 @@ export default function IDUploadStep({ run, requireName, nextLabel, onComplete }
   const [claimedName, setClaimedName] = useState('')
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [scanStatus, setScanStatus] = useState('')
   const [error, setError] = useState('')
   const scanRequest = useRef(null)
 
@@ -37,17 +61,22 @@ export default function IDUploadStep({ run, requireName, nextLabel, onComplete }
   async function scan() {
     if (!file) return
     setLoading(true)
+    setScanStatus('Preparing photo…')
     setError('')
     setResult(null)
     const controller = new AbortController()
     scanRequest.current = controller
     try {
+      const prepared = await prepareImage(file)
+      if (controller.signal.aborted) return
       const image = await new Promise((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(reader.result)
         reader.onerror = () => reject(new Error('The file could not be read.'))
-        reader.readAsDataURL(file)
+        reader.readAsDataURL(prepared)
       })
+      if (controller.signal.aborted) return
+      setScanStatus('Reading document…')
       setResult(await post('/runs/' + run + '/document', { image, doc_type: docType, claimed_name: claimedName }, controller.signal))
     } catch (problem) {
       if (!controller.signal.aborted) setError(problem.message)
@@ -89,7 +118,7 @@ export default function IDUploadStep({ run, requireName, nextLabel, onComplete }
       </dl>}
       <div className="actions">
         <button className={'button ' + (result ? 'secondary' : 'primary')} disabled={!file || loading || (requireName && !claimedName.trim())} onClick={scan}>
-          {loading ? 'Reading document…' : result ? 'Scan again' : 'Extract fields'}
+          {loading ? scanStatus : result ? 'Scan again' : 'Extract fields'}
         </button>
         {result?.ready && <button className="button primary" disabled={loading} onClick={onComplete}>{nextLabel}</button>}
       </div>

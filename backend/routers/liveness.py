@@ -32,7 +32,7 @@ def observe(state, sample, now):
     warning = sample["warning"]
     if deadline is not None and now >= deadline:
         state["error"] = warning or "No blink detected. Camera check stopped. Please try again."
-    elif deadline is None and now - state["started"] >= ASSESSMENT_SECONDS:
+    elif deadline is None and now - state.setdefault("started", now) >= ASSESSMENT_SECONDS:
         state["error"] = warning or "Could not capture clear open eyes. Look directly at the camera and try again."
     if state.get("error"):
         return state, {"phase": "failed", "warning": state["error"]}
