@@ -1,61 +1,96 @@
-"""
-RealKYC – Backend API
-Real-Time Mobile Video KYC Face Anti-Spoofing & Identity Audit Engine
-FastAPI application exposing liveness detection, ID parsing, and KYC verdict endpoints.
-"""
+"""Single-origin RealKYC application for use on the capture device."""
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
 
 import uvicorn
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-import base64
-import os
-import logging
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from routers import liveness, id_parser, kyc_audit, health
+from clerk_auth import CLERK_ROUTES, ISSUER
+from routers import auth, health, identity, studio, workspace
+from storage import initialize
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-logger = logging.getLogger(__name__)
 
-app = FastAPI(
-    title="RealKYC API",
-    description="Real-Time Mobile Video KYC Face Anti-Spoofing & Identity Audit Engine",
-    version="1.0.0",
-    docs_url="/api/docs",
-    redoc_url="/api/redoc",
-)
+@asynccontextmanager
+async def lifespan(_app):
+    initialize()
+    yield
 
-# ---------------------------------------------------------------------------
-# CORS – allow the local frontend dev server and same-origin calls
-# ---------------------------------------------------------------------------
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
-# ---------------------------------------------------------------------------
-# Routers
-# ---------------------------------------------------------------------------
-app.include_router(health.router,     prefix="/api/health",   tags=["Health"])
-app.include_router(liveness.router,   prefix="/api/liveness", tags=["Liveness"])
-app.include_router(id_parser.router,  prefix="/api/id",       tags=["ID Parser"])
-app.include_router(kyc_audit.router,  prefix="/api/kyc",      tags=["KYC Audit"])
+app = FastAPI(title="RealKYC API", version="2.0.0", docs_url=None, redoc_url=None,
+              openapi_url=None, lifespan=lifespan)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]", "testserver"])
 
-# ---------------------------------------------------------------------------
-# Serve built frontend (production)
-# ---------------------------------------------------------------------------
-frontend_dist = os.path.join(os.path.dirname(__file__), "..", "frontend", "dist")
-if os.path.isdir(frontend_dist):
-    app.mount("/assets", StaticFiles(directory=os.path.join(frontend_dist, "assets")), name="assets")
 
-    @app.get("/{full_path:path}", include_in_schema=False)
-    async def serve_spa(full_path: str):
-        index = os.path.join(frontend_dist, "index.html")
-        return FileResponse(index)
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request, _error):
+    # Validation responses must not echo passwords, selfies or document images.
+    return JSONResponse({"detail": "Check that all fields are filled and within the allowed size."}, status_code=422)
+
+
+@app.middleware("http")
+async def protect_requests(request: Request, call_next):
+    if request.method == "POST":
+        origin = request.headers.get("origin")
+        if request.headers.get("sec-fetch-site") == "cross-site" or (
+            origin and (urlsplit(origin).scheme not in ("http", "https")
+                        or urlsplit(origin).netloc != request.headers.get("host"))
+        ):
+            return JSONResponse({"detail": "Cross-origin requests are forbidden."}, status_code=403)
+        length = request.headers.get("content-length")
+        if length is None:
+            return JSONResponse({"detail": "A content length is required."}, status_code=411)
+        if not length.isdecimal() or int(length) > 8_010_000:
+            return JSONResponse({"detail": "Request is too large."}, status_code=413)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=(self)"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    features = ""
+    images = "'self' data: blob:"
+    if ISSUER and request.url.path.rstrip("/") in CLERK_ROUTES:
+        challenge = "https://challenges.cloudflare.com https://*.protect.clerk.com"
+        images += " https://img.clerk.com"
+        features = (
+            f"script-src 'self' {ISSUER} {challenge}; "
+            f"connect-src 'self' {ISSUER} https://*.protect.clerk.com:*; "
+            f"frame-src 'self' {challenge}; worker-src 'self' blob:; "
+        )
+    response.headers["Content-Security-Policy"] = (
+        f"default-src 'self'; img-src {images}; media-src 'self' blob:; "
+        f"{features}style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; "
+        "frame-ancestors 'none'; form-action 'self'"
+    )
+    if not request.url.path.startswith("/assets/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+app.include_router(health.router, prefix="/api/health")
+app.include_router(auth.router, prefix="/api/auth")
+app.include_router(workspace.router, prefix="/api")
+app.include_router(identity.router, prefix="/api")
+app.include_router(studio.router, prefix="/api")
+
+dist = Path(__file__).resolve().parents[1] / "frontend" / "build"
+if (dist / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+
+
+@app.get("/{path:path}", include_in_schema=False)
+def serve_frontend(path: str):
+    if path == "api" or path.startswith("api/"):
+        raise HTTPException(404, "API route not found.")
+    entry = dist / "index.html"
+    if not entry.is_file():
+        raise HTTPException(503, "Build the frontend with npm run build in the frontend directory.")
+    return FileResponse(entry)
+
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run(app, host="127.0.0.1", port=8000)

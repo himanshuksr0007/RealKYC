@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+.realkyc/
+.env
+frontend/node_modules/
+frontend/dist/
+frontend/build/

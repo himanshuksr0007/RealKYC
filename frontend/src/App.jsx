@@ -1,454 +1,502 @@
-import { useState, useCallback, useRef } from 'react'
-import Header from './components/Header'
-import StepIndicator from './components/StepIndicator'
+import { useEffect, useRef, useState } from 'react'
+import { api, post } from './api'
+import { clerkKey, clerkRoutes, consumeAuthReturn, saveAuthReturn } from './authRoutes'
 import LivenessStep from './components/LivenessStep'
 import IDUploadStep from './components/IDUploadStep'
-import AuditStep from './components/AuditStep'
-import VerdictStep from './components/VerdictStep'
+import WorkflowPreview from './components/WorkflowPreview'
+import WorkflowMap from './components/WorkflowMap'
+import IdentityConsole from './components/IdentityConsole'
+import WorkflowStudio from './components/WorkflowStudio'
 
-const STEPS = ['Face', 'Document', 'Audit', 'Verdict']
+const STAGES = [
+  { key: 'camera', name: 'Camera screening', glyph: '⌗', detail: 'Local binary patterns and spatial frequencies measure face texture in the camera feed.' },
+  { key: 'document', name: 'Document OCR', glyph: '▤', detail: 'Read the document number, name and date of birth from an image with local OCR.' },
+  { key: 'audit', name: 'Evidence audit', glyph: '◎', detail: 'Cross-check anonymous camera and OCR signals, then sign the result into the local audit chain.' },
+]
+const CAPABILITIES = ['Face screening', 'Document OCR', 'Signed audits', 'Local processing']
 
-export default function App() {
-  const stageRef = useRef(null)
+function Link({ to, go, children, ...props }) {
+  return <a {...props} href={to} onClick={event => {
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    go(to)
+  }}>{children}</a>
+}
 
-  const [step, setStep]                     = useState(0)
-  const [sessionId, setSessionId]           = useState(() => `sess_${Date.now()}`)
-  const [livenessResult, setLivenessResult] = useState(null)
-  const [liveTelemetry, setLiveTelemetry]   = useState(null)
-  const [liveLatency, setLiveLatency]       = useState(null)
-  const [idResult, setIdResult]             = useState(null)
-  const [kycVerdict, setKycVerdict]         = useState(null)
-  const [showHelp, setShowHelp]             = useState(false)
+function Brand({ go }) {
+  return <Link className="brand" to="/" go={go} aria-label="RealKYC home"><span className="brand-icon" aria-hidden="true">⌗</span><span>REAL<b>KYC</b></span></Link>
+}
 
-  const scrollToStage = () => {
-    stageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }
+function useMotion(root) {
+  useEffect(() => {
+    const node = root.current
+    const query = window.matchMedia('(pointer: fine) and (prefers-reduced-motion: no-preference)')
+    function move(event) {
+      if (!query.matches) return
+      node.style.setProperty('--pointer-x', event.clientX + 'px')
+      node.style.setProperty('--pointer-y', event.clientY + 'px')
+      node.dataset.pointer = 'visible'
+      const target = event.target.closest('[data-glow], .button')
+      if (!target) return
+      const rect = target.getBoundingClientRect()
+      target.style.setProperty('--local-x', (event.clientX - rect.left) + 'px')
+      target.style.setProperty('--local-y', (event.clientY - rect.top) + 'px')
+    }
+    function hide() { node.removeAttribute('data-pointer') }
+    function scroll() {
+      const full = document.documentElement.scrollHeight - window.innerHeight
+      node.style.setProperty('--scroll', full > 0 ? window.scrollY / full : 0)
+    }
+    window.addEventListener('pointermove', move, { passive: true })
+    window.addEventListener('pointerout', eventLeave)
+    window.addEventListener('blur', hide)
+    window.addEventListener('scroll', scroll, { passive: true })
+    function eventLeave(event) { if (!event.relatedTarget) hide() }
+    scroll()
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerout', eventLeave)
+      window.removeEventListener('blur', hide)
+      window.removeEventListener('scroll', scroll)
+    }
+  }, [root])
+}
 
-  const handleTelemetry = useCallback((data, lat) => {
-    setLiveTelemetry(data)
-    setLiveLatency(lat)
-  }, [])
-
-  const handleLivenessDone = useCallback((result) => {
-    setLivenessResult(result)
-    setStep(1)
-  }, [])
-
-  const handleIdDone = useCallback((result) => {
-    setIdResult(result)
-    setStep(2)
-  }, [])
-
-  const handleAuditDone = useCallback((verdict) => {
-    setKycVerdict(verdict)
-    setStep(3)
-  }, [])
-
-  const handleRestart = useCallback(() => {
-    setStep(0)
-    setSessionId(`sess_${Date.now()}`)
-    setLivenessResult(null)
-    setLiveTelemetry(null)
-    setLiveLatency(null)
-    setIdResult(null)
-    setKycVerdict(null)
-  }, [])
-
-  const activeLiveness = livenessResult || liveTelemetry
-
-  return (
-    <div id="top" className="min-h-screen flex flex-col bg-[#06070B] text-white relative">
-      <Header onStartClick={scrollToStage} />
-
-      {/* HERO + INTERACTIVE VERIFICATION STAGE */}
-      <section className="relative overflow-hidden hero-aura pt-4 pb-12 lg:pt-14 lg:pb-28">
-        {/* Decorative Flowing Indigo Vector Curves (matching reference Images 4, 5, 6) */}
-        <svg
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-55"
-          viewBox="0 0 1440 900"
-          fill="none"
-          preserveAspectRatio="none"
-        >
-          <path
-            d="M-120 690 C 260 520, 620 820, 1020 500 C 1220 340, 1380 420, 1540 310"
-            stroke="url(#wireGrad1)"
-            strokeWidth="1.2"
-          />
-          <path
-            d="M-80 760 C 310 610, 690 880, 1120 560 C 1290 430, 1410 490, 1560 390"
-            stroke="url(#wireGrad2)"
-            strokeWidth="1"
-          />
-          <path
-            d="M920 880 C 1080 620, 1260 500, 1480 470"
-            stroke="url(#wireGrad1)"
-            strokeWidth="1"
-          />
-          <defs>
-            <linearGradient id="wireGrad1" x1="0" y1="0" x2="1440" y2="900" gradientUnits="userSpaceOnUse">
-              <stop stopColor="#2F2798" stopOpacity="0.1" />
-              <stop offset="0.5" stopColor="#5D6BFF" stopOpacity="0.65" />
-              <stop offset="1" stopColor="#EDE8FD" stopOpacity="0.25" />
-            </linearGradient>
-            <linearGradient id="wireGrad2" x1="0" y1="900" x2="1440" y2="0" gradientUnits="userSpaceOnUse">
-              <stop stopColor="#5D6BFF" stopOpacity="0.15" />
-              <stop offset="0.6" stopColor="#7280FF" stopOpacity="0.45" />
-              <stop offset="1" stopColor="#2F2798" stopOpacity="0.1" />
-            </linearGradient>
-          </defs>
-        </svg>
-
-        <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6">
-          {/* Compact Mobile Header (keeps mobile KYC screen immediately above the fold like Images 1-3) */}
-          <div className="lg:hidden text-center mb-4">
-            <h1 className="text-xl font-extrabold tracking-tight text-white">
-              KNOW YOUR CUSTOMER
-            </h1>
-            <p className="mt-0.5 text-[11px] text-white/65">
-              On-device face anti-spoofing · ID OCR · Local SLM audit
-            </p>
-          </div>
-
-          {/* Desktop Hero Typography (1:1 matching Images 4 & 5) */}
-          <div className="hidden lg:block mx-auto max-w-3xl text-center">
-            <h1 className="text-[54px] leading-[1.08] font-extrabold tracking-tight text-white">
-              KNOW YOUR CUSTOMER
-            </h1>
-
-            <p className="mx-auto mt-4 max-w-2xl text-base font-normal text-white/75 leading-relaxed">
-              Know Your Customer Software helps financial institutions verify real human
-              liveness, parse IDs locally, and prevent spoofing and fraud in real time.
-            </p>
-
-            {/* Signature Dual CTA Row with Horizontal Hairlines */}
-            <div className="mt-7 flex items-center justify-center gap-6">
-              <div className="h-px w-28 bg-gradient-to-r from-transparent to-white/25" />
-              <button onClick={scrollToStage} className="pill-white uppercase text-xs tracking-wider px-7 py-3">
-                Try For Free
-              </button>
-              <a
-                href="#architecture"
-                className="inline-flex items-center gap-2.5 text-sm font-semibold text-white/85 hover:text-white transition-colors group"
-              >
-                <span>System overview</span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#06070B] group-hover:translate-x-0.5 transition-transform">
-                  →
-                </span>
-              </a>
-              <div className="h-px w-28 bg-gradient-to-l from-transparent to-white/25" />
-            </div>
-          </div>
-
-          {/* 3-COLUMN OVERLAPPING SHOWCASE + INTERACTIVE KYC STAGE (1:1 Images 4 & 5) */}
-          <div
-            id="stage"
-            ref={stageRef}
-            className="mt-2 lg:mt-14 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center"
-          >
-            {/* LEFT CASCADING FLOATING DARK CARDS */}
-            <div className="hidden lg:flex lg:col-span-4 flex-col gap-5 z-20">
-              {/* Data Verification */}
-              <div className="glass-card translate-x-6 animate-float">
-                <div className="flex items-start gap-3.5">
-                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-white text-[#06070B]">
-                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
-                    </svg>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h3 className="text-sm font-bold text-white">Data Verification</h3>
-                    <p className="mt-1 text-xs text-white/60 leading-relaxed">
-                      {activeLiveness
-                        ? `Texture: ${Math.round((activeLiveness.texture_score || 0) * 100)}% · FFT Freq: ${Math.round((activeLiveness.frequency_score || 0) * 100)}%`
-                        : "Don't keep customers waiting with fully automated local verification."}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Biometric Verification */}
-              <div className="glass-card -translate-x-3">
-                <div className="flex items-start gap-3.5">
-                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-white text-[#06070B]">
-                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4" />
-                    </svg>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-bold text-white">Biometric Verification</h3>
-                      {activeLiveness && (
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${activeLiveness.face_detected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-white/60'}`}>
-                          {activeLiveness.face_detected ? 'Locked' : 'Scanning'}
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1 text-xs text-white/60 leading-relaxed">
-                      {activeLiveness
-                        ? `Live score ${Math.round((activeLiveness.score || 0) * 100)}% · Blink: ${activeLiveness.blink_detected ? 'Yes ✓' : 'Waiting'}`
-                        : 'See the person behind the screen.'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Fraud Detection (overlaps bottom-left of center lavender card like Images 4 & 5) */}
-              <div className="glass-card translate-x-10 -mr-10">
-                <div className="flex items-start gap-3.5">
-                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-white text-[#06070B]">
-                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                    </svg>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h3 className="text-sm font-bold text-white">Fraud Detection</h3>
-                    <p className="mt-1 text-xs text-white/60 leading-relaxed">
-                      {activeLiveness
-                        ? `Threat class: ${activeLiveness.attack_type === 'none' ? 'Clean (No Spoof)' : activeLiveness.attack_type} · ${liveLatency ?? '—'} ms`
-                        : 'Reduce fraud losses, protect your brand and customers.'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* CENTER LAVENDER VERIFICATION STAGE + PEEKING ID CARD */}
-            <div className="lg:col-span-4 relative w-full max-w-[420px] mx-auto z-10">
-              {/* Peeking Tilted ID Document Mockup behind right edge (1:1 Images 4 & 5) */}
-              <div className="hidden lg:block pointer-events-none absolute -right-24 bottom-12 w-56 rotate-[5deg] rounded-2xl border border-white/25 bg-gradient-to-br from-[#F5F2FE] to-[#DCD4F9] p-3.5 text-[#0B0D14] shadow-2xl">
-                <div className="flex items-center justify-between border-b border-[#0B0D14]/15 pb-1.5 mb-2">
-                  <span className="rounded bg-[#0B0D14] px-2 py-0.5 text-[9px] font-extrabold tracking-widest text-white">
-                    {idResult?.doc_type ? idResult.doc_type.toUpperCase() : 'ID LICENCE'}
-                  </span>
-                  <span className="text-[9px] font-bold text-[#444CE7]">LOCAL OCR</span>
-                </div>
-                <div className="space-y-1 text-[10px]">
-                  <div className="font-extrabold truncate">{idResult?.full_name || 'SAMPLE CITIZEN'}</div>
-                  <div className="font-mono text-[9px] text-[#0B0D14]/70">{idResult?.id_number || '1234 5678 9012'}</div>
-                  <div className="text-[9px] text-[#0B0D14]/60">DOB: {idResult?.dob || '01/01/1995'}</div>
-                </div>
-                <div className="mt-2.5 flex items-center gap-0.5 opacity-75">
-                  {[3, 1, 2, 1, 3, 2, 1, 1, 2, 3, 1, 2, 1, 2, 3, 1, 2].map((w, idx) => (
-                    <span
-                      key={idx}
-                      className="h-4 bg-[#0B0D14]"
-                      style={{ width: `${w * 2}px` }}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div className="lavender-stage relative z-10">
-                {/* Mobile-Style Top Bar (1:1 Images 1 & 2) */}
-                <div className="flex items-center justify-between mb-3">
-                  <button
-                    type="button"
-                    onClick={step === 0 ? handleRestart : () => setStep((s) => Math.max(0, s - 1))}
-                    title={step === 0 ? 'Reset session' : 'Go back'}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white/85 text-[#0B0D14] hover:bg-white transition-colors shadow-sm text-sm font-bold"
-                  >
-                    {step === 0 ? '✕' : '‹'}
-                  </button>
-
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0B0D14]/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#0B0D14]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#444CE7]" />
-                    100% On-Device
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowHelp((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-full bg-white/85 px-2.5 py-1 text-[11px] font-bold text-[#0B0D14] hover:bg-white transition-colors shadow-sm"
-                  >
-                    <span>ⓘ</span> Help
-                  </button>
-                </div>
-
-                {showHelp && (
-                  <div className="mb-3 rounded-2xl bg-[#0B0D14] p-3 text-left text-[11px] text-white/85 space-y-1">
-                    <p className="font-bold text-[#7280FF]">Quick Verification Guide</p>
-                    <p>1. Face forward in good lighting — avoid strong backlighting.</p>
-                    <p>2. Keep your face inside the corner box and blink naturally.</p>
-                    <p>3. Upload Aadhaar, PAN, Passport, or Driving Licence for local OCR.</p>
-                  </div>
-                )}
-
-                <StepIndicator steps={STEPS} current={step} />
-
-                <div className="mt-4">
-                  {step === 0 && (
-                    <LivenessStep
-                      sessionId={sessionId}
-                      onDone={handleLivenessDone}
-                      onTelemetry={handleTelemetry}
-                    />
-                  )}
-                  {step === 1 && (
-                    <IDUploadStep
-                      onDone={handleIdDone}
-                      onBack={() => setStep(0)}
-                      onParsed={setIdResult}
-                    />
-                  )}
-                  {step === 2 && (
-                    <AuditStep
-                      sessionId={sessionId}
-                      liveness={livenessResult}
-                      idData={idResult}
-                      onDone={handleAuditDone}
-                      onBack={() => setStep(1)}
-                    />
-                  )}
-                  {step === 3 && (
-                    <VerdictStep verdict={kycVerdict} onRestart={handleRestart} />
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* RIGHT FLOATING DARK GLASS CARDS (overlapping peeking ID card like Images 4 & 5) */}
-            <div className="hidden lg:flex lg:col-span-4 flex-col gap-5 z-20">
-              <div className="glass-card -ml-6 translate-y-4">
-                <div className="flex items-start gap-3.5">
-                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-white text-[#06070B]">
-                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
-                    </svg>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h3 className="text-sm font-bold text-white">Document Verification</h3>
-                    <p className="mt-1 text-xs text-white/60 leading-relaxed">
-                      {idResult
-                        ? `${idResult.doc_type?.toUpperCase()} parsed (${Math.round((idResult.confidence || 0) * 100)}% conf) · ${idResult.full_name || 'Credential extracted'}`
-                        : 'Stop fraud before it impacts your business.'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="glass-card ml-4 translate-y-6">
-                <div className="flex items-start gap-3.5">
-                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#5D6BFF] to-[#2F2798] text-white">
-                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                    </svg>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-bold text-white">Local SLM Audit</h3>
-                      <span className="text-[10px] font-mono text-[#7280FF]">{sessionId.slice(-6)}</span>
-                    </div>
-                    <p className="mt-1 text-xs text-white/60 leading-relaxed">
-                      {kycVerdict
-                        ? `Final Verdict: ${kycVerdict.verdict} (${Math.round(kycVerdict.overall_score * 100)}%) · SHA-256 sealed`
-                        : '5-point weighted rule DAG generates an immutable SHA-256 stamped verdict locally.'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* TECHNOLOGY & ARCHITECTURE SECTION */}
-      <section id="technology" className="border-t border-white/10 bg-[#06070B] py-16 sm:py-20">
-        <div id="architecture" className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="max-w-2xl">
-            <span className="text-xs font-bold uppercase tracking-widest text-[#5D6BFF]">
-              On-Device Pipeline
-            </span>
-            <h2 className="mt-2 text-2xl sm:text-3xl font-extrabold text-white">
-              Three Local Engines. Zero External Data Transmission.
-            </h2>
-            <p className="mt-2 text-sm text-white/65">
-              Built to satisfy strict biometric data sovereignty while maintaining sub-300ms real-time liveness latency.
-            </p>
-          </div>
-
-          <div className="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
-            <TechCard
-              step="01"
-              title="Face Anti-Spoofing"
-              desc="Multi-cascade Haar detection with histogram equalization, Sobel LBP texture entropy, 2D FFT high-frequency moiré ratios, and temporal blink tracking."
-              tags={['Print Defense', 'Replay Defense', '3D Mask']}
-            />
-            <TechCard
-              step="02"
-              title="Local ID Document Parser"
-              desc="OpenCV denoising, adaptive Gaussian thresholding, sharpening, and local Tesseract OCR with regex field extractors for Aadhaar, PAN, Passport, and DL."
-              tags={['Aadhaar', 'PAN', 'Passport MRZ']}
-            />
-            <TechCard
-              step="03"
-              title="Local SLM Audit Engine"
-              desc="Deterministic 5-check weighted decision DAG cross-audits biometric liveness against document completeness and stamps an immutable SHA-256 verdict."
-              tags={['5-Point DAG', 'NL Rationale', 'SHA-256']}
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* COMPLIANCE & FOOTER */}
-      <section id="compliance" className="border-t border-white/10 bg-gradient-to-b from-[#06070B] to-[#0B0D14] py-14">
-        <div className="mx-auto flex max-w-6xl flex-col md:flex-row items-start md:items-center justify-between gap-6 px-4 sm:px-6">
-          <div>
-            <h3 className="text-lg font-extrabold text-white">
-              Compliant by Architecture
-            </h3>
-            <p className="mt-1 text-xs sm:text-sm text-white/60">
-              All facial frames and identity documents stay strictly in local memory.
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {['DPDP-2023', 'RBI-KYC-2024', 'FATF-R10', '0-Byte Cloud Telemetry'].map((badge) => (
-                <span
-                  key={badge}
-                  className="rounded-full border border-[#5D6BFF]/35 bg-[#17144D]/60 px-3 py-1 text-[11px] font-bold text-[#EDE8FD]"
-                >
-                  {badge}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <a
-              href="http://localhost:8000/api/docs"
-              target="_blank"
-              rel="noreferrer"
-              className="rounded-full border border-white/15 bg-white/5 px-5 py-2.5 text-xs font-bold text-white hover:bg-white/10 transition-colors"
-            >
-              Swagger API Docs ↗
-            </a>
-            <button onClick={scrollToStage} className="pill-white text-xs px-5 py-2.5">
-              Launch Scanner
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <footer className="border-t border-white/10 bg-[#06070B] py-5 text-center text-xs text-white/45">
-        Real<span className="text-[#5D6BFF] font-bold">KYC</span> v1.0 — Real-Time Mobile Video KYC Face Anti-Spoofing &amp; Identity Audit Engine
-      </footer>
+function CapabilityTicker() {
+  const [paused, setPaused] = useState(false)
+  return <section className="capability-ticker" aria-label="RealKYC capabilities" data-paused={paused}>
+    <div className="ticker-viewport">
+      <div className="ticker-track">
+        {[0, 1].map(copy => <ul key={copy} aria-hidden={copy === 1 || undefined}>
+          {CAPABILITIES.map(capability => <li key={capability}><i aria-hidden="true" />{capability}</li>)}
+        </ul>)}
+      </div>
     </div>
+    <button type="button" className="ticker-toggle" aria-label={paused ? 'Play feature ticker' : 'Pause feature ticker'}
+      onClick={() => setPaused(!paused)}><span aria-hidden="true">{paused ? '▶' : 'Ⅱ'}</span></button>
+  </section>
+}
+
+function Landing({ user, go }) {
+  const [stage, setStage] = useState(0)
+  const gesture = useRef(null)
+  const skipClick = useRef(false)
+  function cycle(direction) {
+    setStage(current => (current + direction + STAGES.length) % STAGES.length)
+  }
+  function tilt(event) {
+    if (event.pointerType === 'touch' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const x = (event.clientX - bounds.left) / bounds.width - 0.5
+    const y = (event.clientY - bounds.top) / bounds.height - 0.5
+    event.currentTarget.style.setProperty('--tilt-x', (-y * 17) + 'deg')
+    event.currentTarget.style.setProperty('--tilt-y', (x * 17) + 'deg')
+    event.currentTarget.style.setProperty('--orb-light-x', (44 + x * 52) + '%')
+    event.currentTarget.style.setProperty('--orb-light-y', (27 + y * 52) + '%')
+  }
+  return (
+    <main id="main" className="landing">
+      <section className="hero wrap">
+        <div className="hero-copy">
+          <p className="eyebrow"><span className="signal" /> LOCAL VIDEO IDENTITY</p>
+          <h1>Verify identity.<br /><em>Keep it private.</em></h1>
+          <p className="lede">Run camera screening, document OCR and evidence audits on the device in front of you.</p>
+          <div className="actions">
+            <Link className="button primary" to="/verify" go={go}>Start verification</Link>
+            <a className="button secondary" href="#workflow">Explore the workflow</a>
+          </div>
+          <div className="hero-meta"><span>ON-DEVICE PROCESSING</span><span>NO BIOMETRIC UPLOADS</span></div>
+        </div>
+
+        <div className="scanner" data-mode={stage} onPointerMove={tilt}
+          onPointerLeave={event => {
+            event.currentTarget.style.setProperty('--tilt-x', '0deg')
+            event.currentTarget.style.setProperty('--tilt-y', '0deg')
+            event.currentTarget.style.removeProperty('--orb-light-x')
+            event.currentTarget.style.removeProperty('--orb-light-y')
+          }}>
+          <div className="scanner-top"><span>INTERACTIVE PREVIEW</span><span><i className="signal" /> {STAGES[stage].name}</span></div>
+          <div className="orbit-stage">
+            <div className="orbit-grid" aria-hidden="true" />
+            <div className="orbit-track outer" aria-hidden="true" />
+            <div className="orbit-track beam" aria-hidden="true" />
+            <div className="orbit-track inner" aria-hidden="true" />
+            <button className="orb" type="button" data-glow
+              onPointerDown={event => {
+                if (event.button !== 0) return
+                skipClick.current = false
+                gesture.current = event.clientX
+                event.currentTarget.setPointerCapture(event.pointerId)
+              }}
+              onPointerUp={event => {
+                if (gesture.current === null) return
+                const distance = event.clientX - gesture.current
+                gesture.current = null
+                if (Math.abs(distance) > 34) {
+                  skipClick.current = true
+                  cycle(distance < 0 ? 1 : -1)
+                }
+              }}
+              onPointerCancel={() => { gesture.current = null }}
+              onClick={event => {
+                if (!event.detail || !skipClick.current) cycle(1)
+                skipClick.current = false
+              }}
+              onKeyDown={event => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+                event.preventDefault()
+                cycle(event.key === 'ArrowRight' ? 1 : -1)
+              }}
+              aria-label={STAGES[stage].name + ' preview. Select next mode.'}>
+              <span className="scanner-image" aria-hidden="true" />
+              <span className="scanner-target" aria-hidden="true"><i /><i /><i /><i /><span /></span>
+              <span className="orb-caption"><strong>{STAGES[stage].name}</strong><span>Click or swipe to switch</span></span>
+            </button>
+            <div className="orbit-controls" role="group" aria-label="Scanner preview modes">
+              {['Camera', 'Document', 'Audit'].map((label, index) => <button type="button" key={label} data-glow
+                className={'scanner-tag scanner-tag-' + index} aria-pressed={stage === index} onClick={() => setStage(index)}>
+                <span aria-hidden="true">{STAGES[index].glyph}</span>{label}
+              </button>)}
+            </div>
+          </div>
+          <div className="scanner-bottom" aria-live="polite">{STAGES[stage].detail}</div>
+        </div>
+      </section>
+
+      <CapabilityTicker />
+      <WorkflowPreview stage={stage} setStage={setStage}
+        demoLink={<Link className="button primary" to="/dashboard" go={go}>Open demo workspace</Link>} />
+      <section id="identity" className="section wrap identity-feature">
+        <div>
+          <p className="eyebrow">IDENTITY SUITE</p><h2>Verify the evidence behind an ID.</h2>
+          <ul className="preview-points"><li>Live camera screening and local document OCR</li><li>Selfie comparison and fuzzy name matching</li><li>PAN format, Aadhaar masking and signed Aadhaar XML</li><li>Consent-based location check</li></ul>
+          <Link className="button primary" to="/identity" go={go}>Open verification console</Link>
+        </div>
+        <div className="surface identity-feature-window">
+          <div className="preview-window-bar"><span>REALKYC / IDENTITY</span><span>SYNTHETIC PREVIEW</span></div>
+          <div className="identity-feature-preview">
+            <div className="preview-graphic preview-graphic-0"><span className="preview-focus" aria-hidden="true" /></div>
+            <div className="identity-preview-data"><strong>Document evidence</strong><p>PAN · •••• 234F</p><strong>Face comparison</strong><p>Similarity signal for review</p></div>
+          </div>
+        </div>
+      </section>
+      <WorkflowMap start={<Link className="button primary" to="/studio" go={go}>Open workflow studio</Link>} />
+
+      <section id="demo" className="wrap section privacy-band">
+        <div><p className="eyebrow">CLASSROOM DEMO</p><h2>See a complete audit.</h2><p>Try a labeled sample in the dashboard without turning on the camera or uploading a document.</p></div>
+        <Link className="button primary" to="/dashboard" go={go}>{user ? 'Open dashboard' : 'Open demo workspace'}</Link>
+      </section>
+    </main>
   )
 }
 
-function TechCard({ step, title, desc, tags }) {
-  return (
-    <div className="glass-card flex flex-col justify-between hover:border-[#5D6BFF]/50">
-      <div>
-        <span className="text-xs font-extrabold tracking-widest text-[#5D6BFF]">ENGINE {step}</span>
-        <h3 className="mt-2 text-lg font-bold text-white">{title}</h3>
-        <p className="mt-2 text-xs leading-relaxed text-white/65">{desc}</p>
-      </div>
-      <div className="mt-5 flex flex-wrap gap-1.5">
-        {tags.map((t) => (
-          <span key={t} className="rounded-full bg-white/5 border border-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-[#EDE8FD]">
-            {t}
-          </span>
-        ))}
-      </div>
+function Auth({ register, go, onLogin }) {
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [visible, setVisible] = useState(false)
+  async function submit(event) {
+    event.preventDefault()
+    setError('')
+    setLoading(true)
+    try {
+      const fields = Object.fromEntries(new FormData(event.currentTarget))
+      onLogin(await post('/auth/' + (register ? 'register' : 'login'), fields), register)
+    } catch (problem) { setError(problem.message) }
+    finally { setLoading(false) }
+  }
+  return <main id="main" className="wrap auth-layout">
+    <div className="auth-intro">
+      <p className="eyebrow">PERSONAL WORKSPACE</p>
+      <h1>{register ? 'Set up your workspace.' : 'Return to your workspace.'}</h1>
+      <p>One account for local verification sessions and signed audit records.</p>
     </div>
-  )
+    <form className="surface form-card" onSubmit={submit}>
+      <h2>{register ? 'Create an account' : 'Sign in'}</h2>
+      {register && <label className="field">Name<input name="name" autoComplete="name" maxLength="80" required /></label>}
+      <label className="field">Email<input type="email" name="email" autoComplete="email" maxLength="254" required /></label>
+      <label className="field" htmlFor="password">Password</label>
+      <div className="password">
+        <input id="password" name="password" type={visible ? 'text' : 'password'}
+          autoComplete={register ? 'new-password' : 'current-password'} minLength={register ? 10 : 1} maxLength="128"
+          aria-describedby={register ? 'password-help' : undefined} required />
+        <button type="button" className="text-button" onClick={() => setVisible(!visible)}>{visible ? 'Hide' : 'Show'}</button>
+      </div>
+      {register && <small id="password-help">Use at least 10 characters.</small>}
+      {error && <p role="alert" className="error">{error}</p>}
+      <button className="button primary full" disabled={loading}>{loading ? 'Please wait…' : register ? 'Create account' : 'Sign in'}</button>
+      <p>{register ? 'Already have an account? ' : 'New to RealKYC? '}<Link to={register ? '/local-login' : '/local-register'} go={go}>{register ? 'Sign in locally' : 'Create a local account'}</Link></p>
+    </form>
+  </main>
+}
+
+function useLoad(path) {
+  const [state, setState] = useState({ data: null, error: '' })
+  useEffect(() => {
+    const controller = new AbortController()
+    api(path, { signal: controller.signal }).then(data => {
+      if (!controller.signal.aborted) setState({ data, error: '' })
+    }).catch(problem => {
+      if (!controller.signal.aborted) setState({ data: null, error: problem.message })
+    })
+    return () => controller.abort()
+  }, [path])
+  return state
+}
+
+const dateLabel = timestamp => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(timestamp))
+
+function RecordList({ records, go }) {
+  if (!records.length) return <div className="empty">No matching audit records.</div>
+  return <div className="record-list">
+    {records.map(row => <Link className="record-row" key={row.audit_id} to={'/audits/' + row.audit_id} go={go}>
+      <span><strong>{row.sample ? 'Sample audit' : 'Verification audit'}</strong><small>{row.audit_id.slice(0, 8).toUpperCase()} · {dateLabel(row.timestamp)}</small></span>
+      <span className={'status ' + row.verdict.toLowerCase()}>{row.verdict === 'REVIEW' ? 'Needs review' : 'Insufficient evidence'}</span>
+    </Link>)}
+  </div>
+}
+
+function Dashboard({ user, go }) {
+  const { data, error } = useLoad('/audits')
+  const [busy, setBusy] = useState(false)
+  const [demoError, setDemoError] = useState('')
+  async function demo() {
+    setBusy(true)
+    setDemoError('')
+    try {
+      const record = await post('/demo')
+      go('/audits/' + record.audit_id)
+    } catch (problem) { setDemoError(problem.message); setBusy(false) }
+  }
+  return <main id="main" className="wrap workspace">
+    <div className="workspace-heading"><div><p className="eyebrow">WORKSPACE</p><h1>Welcome, {user.name}.</h1><p>Start a session or pick up a completed audit.</p></div>
+      <Link className="button primary" to="/verify" go={go}>New verification</Link>
+    </div>
+    <div className="actions workspace-tools"><Link className="button secondary" to="/identity" go={go}>Verification console</Link>
+      <Link className="button secondary" to="/studio" go={go}>Workflow studio</Link></div>
+    <div className="metrics">
+      <div className="surface metric" data-glow><span>Recent audits</span><strong>{data?.length ?? '–'}</strong></div>
+      <div className="surface metric" data-glow><span>Needs review</span><strong>{data?.filter(row => row.verdict === 'REVIEW').length ?? '–'}</strong></div>
+      <div className="surface metric" data-glow><span>Sample audits</span><strong>{data?.filter(row => row.sample).length ?? '–'}</strong></div>
+    </div>
+    <div className="dashboard-grid">
+      <section className="surface panel"><div className="split"><h2>Recent activity</h2><Link to="/audits" go={go}>View audit log</Link></div>
+        {error ? <p className="error" role="alert">{error}</p> : data ? <RecordList records={data.slice(0, 6)} go={go} /> : <p role="status">Loading records…</p>}
+      </section>
+      <section className="surface panel demo" data-glow><span className="glyph" aria-hidden="true">◎</span><h2>Try a sample audit</h2>
+        <p>Run the verdict and signing flow with clearly labeled synthetic evidence.</p>
+        <button className="button secondary" disabled={busy} onClick={demo}>{busy ? 'Running sample…' : 'Run sample audit'}</button>
+        {demoError && <p className="error" role="alert">{demoError}</p>}
+      </section>
+    </div>
+  </main>
+}
+
+function AuditLog({ go }) {
+  const { data, error } = useLoad('/audits')
+  const [filter, setFilter] = useState('all')
+  const [integrity, setIntegrity] = useState('')
+  const [checking, setChecking] = useState(false)
+  async function verify() {
+    setChecking(true)
+    try { setIntegrity((await api('/audits/integrity')).valid ? 'Audit chain verified' : 'Audit chain integrity check failed') }
+    catch (problem) { setIntegrity(problem.message) }
+    finally { setChecking(false) }
+  }
+  return <main id="main" className="wrap workspace">
+    <div className="workspace-heading"><div><p className="eyebrow">WORKSPACE</p><h1>Audit log</h1><p>Your most recent signed verification records.</p></div>
+      <button className="button secondary" disabled={checking} onClick={verify}>{checking ? 'Checking…' : 'Verify audit chain'}</button>
+    </div>
+    {integrity && <p className="integrity" role="status">{integrity}</p>}
+    <section className="surface panel">
+      <div className="split"><h2>Records</h2><label className="filter">Source
+        <select value={filter} onChange={event => setFilter(event.target.value)}><option value="all">All records</option><option value="live">Camera sessions</option><option value="sample">Sample audits</option></select>
+      </label></div>
+      {error ? <p className="error" role="alert">{error}</p> : data
+        ? <RecordList records={data.filter(row => filter === 'all' || row.sample === (filter === 'sample'))} go={go} />
+        : <p role="status">Loading records…</p>}
+    </section>
+  </main>
+}
+
+function AuditRecord({ id, go }) {
+  const { data, error } = useLoad('/audits/' + id)
+  function download() {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'realkyc-audit-' + data.audit_id + '.json'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  const modelLabels = { presentation: 'Camera evidence', document: 'Document evidence', ownership: 'Face-to-ID ownership' }
+  return <main id="main" className="wrap workspace">
+    <Link to="/audits" go={go}>Back to audit log</Link>
+    {error ? <p className="error" role="alert">{error}</p> : data ? <>
+      <div className="workspace-heading">
+        <div><p className="eyebrow">{data.sample ? 'SYNTHETIC SAMPLE' : 'VERIFICATION RECORD'}</p>
+          <h1>{data.verdict === 'REVIEW' ? 'Needs review' : 'Insufficient evidence'}</h1><p>{dateLabel(data.timestamp)}</p></div>
+        <div className="actions">
+          {data.retry_stage && <Link className="button primary" to="/verify" go={go}>Start a new verification</Link>}
+          <button className="button secondary" onClick={download}>Download JSON</button>
+        </div>
+      </div>
+      <div className="dashboard-grid">
+        <section className="surface panel"><h2>Evidence checks</h2><p>{data.rationale}</p>
+          <ul className="checks">{data.checks.map(check => <li key={check.name}><span className={check.passed ? 'check-pass' : 'check-review'} aria-hidden="true">{check.passed ? '✓' : '!'}</span>
+            <div><strong>{check.name}</strong><p>{check.detail}</p></div></li>)}</ul>
+        </section>
+        <section className="surface panel"><h2>Audit integrity</h2>
+          <dl className="fields">
+            <div><dt>Record ID</dt><dd>{data.audit_id}</dd></div>
+            <div><dt>HMAC signature</dt><dd><code>{data.hash}</code></dd></div>
+            <div><dt>Reasoning engine</dt><dd>{data.slm ? data.slm.model : 'Local policy rules'}</dd></div>
+            {data.slm && <div><dt>Model review focus</dt><dd>{modelLabels[data.slm.focus]}</dd></div>}
+          </dl>
+          <h2>Captured signals</h2>
+          <dl className="fields">
+            <div><dt>Face texture</dt><dd>{Math.round(data.signals.texture * 100)}%</dd></div>
+            <div><dt>Spatial frequency</dt><dd>{Math.round(data.signals.frequency * 100)}%</dd></div>
+            <div><dt>Head movement</dt><dd>{data.signals.motion_observed ? 'Observed' : 'Insufficient'}</dd></div>
+            {data.signals.blink_detected != null && <div><dt>Blink challenge</dt><dd>{data.signals.blink_detected ? 'Detected' : 'Unavailable'}</dd></div>}
+            <div><dt>OCR confidence</dt><dd>{Math.round(data.signals.ocr_confidence * 100)}%</dd></div>
+            {data.workflow && <div><dt>Workflow revision</dt><dd>{data.workflow.revision || 'Default'}</dd></div>}
+            {data.retry_stage && <div><dt>Suggested retry</dt><dd>{data.retry_stage === 'camera' ? 'Camera screening' : 'Document OCR'}</dd></div>}
+          </dl>
+        </section>
+      </div>
+    </> : <p role="status">Loading audit…</p>}
+  </main>
+}
+
+function Verify({ go }) {
+  const [step, setStep] = useState(-1)
+  const [run, setRun] = useState(null)
+  const [consent, setConsent] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function begin() {
+    setBusy(true)
+    setError('')
+    try { setRun(await post('/runs')); setStep(0) }
+    catch (problem) { setError(problem.message) }
+    finally { setBusy(false) }
+  }
+  async function audit() {
+    setBusy(true)
+    setError('')
+    try { go('/audits/' + (await post('/runs/' + run.id + '/audit')).audit_id) }
+    catch (problem) { setError(problem.message); setBusy(false) }
+  }
+  const stages = run ? [...run.workflow.capture_order, 'audit'].map(key => STAGES.find(stage => stage.key === key)) : STAGES
+  const current = stages[step]?.key
+  const nextLabel = stages[step + 1]?.key === 'audit' ? 'Continue to audit'
+    : stages[step + 1]?.key === 'camera' ? 'Continue to camera' : 'Continue to document'
+  return <main id="main" className="wrap workspace">
+    <div className="workspace-heading"><div><p className="eyebrow">WORKSPACE</p><h1>New verification</h1><p>Capture camera and document evidence in one local session.</p></div>
+      <Link className="button secondary" to="/dashboard" go={go}>Exit session</Link>
+    </div>
+    <div className="verify-grid">
+      <ol className="verify-steps surface panel">{stages.map(({ name, glyph }, index) => <li key={name} aria-current={step === index ? 'step' : undefined}><span aria-hidden="true">{step > index ? '✓' : glyph}</span>{name}</li>)}</ol>
+      <section className="surface panel flow" key={step}>
+        {step === -1 && <>
+          <h2>Before you begin</h2><p>RealKYC processes your camera frames and document image in memory on this device. Completed records retain anonymous check results and scores in your account’s audit log.</p>
+          <label className="consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /> <span>I agree to local processing of my camera frames and document image.</span></label>
+          <button className="button primary" disabled={!consent || busy} onClick={begin}>{busy ? 'Starting…' : 'Begin verification'}</button>
+        </>}
+        {current === 'camera' && <LivenessStep run={run.id} nextLabel={nextLabel} onComplete={() => setStep(step + 1)} />}
+        {current === 'document' && <IDUploadStep run={run.id} nextLabel={nextLabel} requireName={run.workflow.require_name_match} onComplete={() => setStep(step + 1)} />}
+        {current === 'audit' && <><h2>Run evidence audit</h2><p>The local audit checks camera and OCR signals and records a signed result. A local language model can flag where a reviewer should focus when the local model is available.</p>
+          <button className="button primary" disabled={busy} onClick={audit}>{busy ? 'Auditing evidence…' : 'Run and save audit'}</button></>}
+        {error && <p className="error" role="alert">{error}</p>}
+      </section>
+    </div>
+  </main>
+}
+
+export default function App() {
+  const root = useRef(null)
+  const [path, setPath] = useState(location.pathname)
+  const [user, setUser] = useState(undefined)
+  const [sessionError, setSessionError] = useState('')
+  useMotion(root)
+  function go(next, replace = false) {
+    if (next === location.pathname && !location.hash) return
+    if (clerkKey && clerkRoutes.includes(next)) {
+      location[replace ? 'replace' : 'assign'](next)
+      return
+    }
+    window.history[replace ? 'replaceState' : 'pushState']({}, '', next)
+    setPath(next)
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }
+  useEffect(() => {
+    const controller = new AbortController()
+    api('/auth/me', { signal: controller.signal }).then(setUser).catch(problem => {
+      if (!controller.signal.aborted) {
+        setUser(null)
+        if (problem.status !== 401) setSessionError('The local service is unavailable. Reload to reconnect.')
+      }
+    })
+    const navigate = () => setPath(location.pathname)
+    const expire = () => setUser(null)
+    window.addEventListener('popstate', navigate)
+    window.addEventListener('realkyc:expired', expire)
+    return () => {
+      controller.abort()
+      window.removeEventListener('popstate', navigate)
+      window.removeEventListener('realkyc:expired', expire)
+    }
+  }, [])
+  const gated = ['/dashboard', '/verify', '/identity', '/studio'].includes(path) || /^\/audits(?:\/[^/]+)?$/.test(path)
+  useEffect(() => {
+    if (gated && user === null && !sessionError) {
+      saveAuthReturn(path)
+      go('/login', true)
+    }
+  }, [gated, path, user, sessionError])
+
+  async function logout() {
+    try {
+      await post('/auth/logout')
+      setUser(null)
+      go(user?.provider === 'clerk' ? '/auth/sign-out' : '/')
+    } catch (problem) { setSessionError(problem.message) }
+  }
+
+  let screen
+  if (path === '/') screen = <Landing user={user} go={go} />
+  else if (['/login', '/register', '/local-login', '/local-register'].includes(path)) screen = user
+    ? <main id="main" className="wrap workspace"><h1>You’re signed in.</h1><Link className="button primary" to="/dashboard" go={go}>Open dashboard</Link></main>
+    : <Auth key={path} register={path.endsWith('register')} go={go} onLogin={account => { setUser(account); setSessionError(''); go(consumeAuthReturn(), true) }} />
+  else if (gated && !user) screen = <main id="main" className="wrap workspace"><p role="status">Opening your workspace…</p></main>
+  else if (path === '/dashboard') screen = <Dashboard user={user} go={go} />
+  else if (path === '/verify') screen = <Verify go={go} />
+  else if (path === '/identity') screen = <IdentityConsole />
+  else if (path === '/studio') screen = <WorkflowStudio startLink={<Link className="button primary" to="/verify" go={go}>Start verification</Link>} />
+  else if (path === '/audits') screen = <AuditLog go={go} />
+  else if (gated) screen = <AuditRecord key={path} id={path.slice(8)} go={go} />
+  else screen = <main id="main" className="wrap workspace"><h1>Page unavailable</h1><Link to="/" go={go}>Return home</Link></main>
+
+  return <div className="app" ref={root}>
+    <a href="#main" className="skip-link">Skip to content</a>
+    <div className="cursor-aura" aria-hidden="true" />
+    <header className="site-header">
+      <div className="scroll-progress" />
+      <div className="wrap topbar">
+        <Brand go={go} />
+        <nav aria-label="Main navigation">
+          {path === '/' && <><a className="landing-nav" href="#workflow">Workflow</a><a className="landing-nav" href="#onboarding">Flow map</a><a className="landing-nav" href="#demo">Sample audit</a></>}
+          {user ? <>
+            <Link to="/dashboard" go={go} aria-current={path === '/dashboard' ? 'page' : undefined}>Dashboard</Link>
+            <Link to="/audits" go={go} aria-current={path.startsWith('/audits') ? 'page' : undefined}>Audit log</Link>
+          </> : <Link to="/login" go={go} aria-current={path === '/login' ? 'page' : undefined}>Sign in</Link>}
+        </nav>
+        {user ? <button className="button small secondary" onClick={logout}>Sign out</button>
+          : <Link className="button small secondary" to="/register" go={go}>Create account</Link>}
+      </div>
+    </header>
+    {sessionError && <p className="error wrap" role="alert">{sessionError}</p>}
+    {screen}
+    <footer className="wrap footer"><Brand go={go} /><span>On-device KYC research prototype</span></footer>
+  </div>
 }

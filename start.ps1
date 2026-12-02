@@ -1,29 +1,55 @@
-Write-Host "🚀 Starting RealKYC – Real-Time Video KYC Engine" -ForegroundColor Cyan
-Write-Host ""
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $PSScriptRoot
+$env:PYTHONDONTWRITEBYTECODE = '1'
+$python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 
-# Start backend
-Write-Host "▶ Starting FastAPI backend on http://localhost:8000 ..." -ForegroundColor Green
-$backend = Start-Process -FilePath "python" -ArgumentList "main.py" `
-    -WorkingDirectory "$PSScriptRoot\backend" -PassThru -WindowStyle Minimized
+function Run {
+    param([string]$Program, [string[]]$Arguments)
+    & $Program @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "$Program exited with code $LASTEXITCODE" }
+}
 
-Start-Sleep -Seconds 3
+if (-not (Test-Path -LiteralPath $python)) {
+    Run 'python' @('-m','venv','.venv')
+}
+$hash = (Get-FileHash -LiteralPath 'backend/requirements.txt').Hash
+$marker = '.venv/realkyc-requirements.sha256'
+if (-not (Test-Path -LiteralPath $marker) -or (Get-Content -LiteralPath $marker -Raw).Trim() -ne $hash) {
+    Run $python @('-m','pip','install','-r','backend/requirements.txt')
+    Set-Content -LiteralPath $marker -Value $hash -Encoding ascii
+}
+if (-not (Test-Path -LiteralPath '.realkyc/identity-models/face-landmarker.task')) {
+    Run $python @('setup_identity_models.py','--camera-only')
+}
+if (-not (Test-Path -LiteralPath 'frontend/node_modules/.bin/vite.cmd') -or
+    -not (Test-Path -LiteralPath 'frontend/node_modules/@clerk/react/package.json') -or
+    -not (Test-Path -LiteralPath 'frontend/node_modules/@clerk/ui/package.json')) {
+    Run 'npm.cmd' @('--prefix','frontend','ci')
+}
+Run 'npm.cmd' @('--prefix','frontend','run','build')
 
-# Start frontend
-Write-Host "▶ Starting React frontend on http://localhost:5173 ..." -ForegroundColor Blue
-$frontend = Start-Process -FilePath "npm" -ArgumentList "run dev" `
-    -WorkingDirectory "$PSScriptRoot\frontend" -PassThru -WindowStyle Minimized
-
-Start-Sleep -Seconds 4
-
-Write-Host ""
-Write-Host "✅ RealKYC is running!" -ForegroundColor Green
-Write-Host "   Frontend : http://localhost:5173" -ForegroundColor White
-Write-Host "   API Docs : http://localhost:8000/api/docs" -ForegroundColor White
-Write-Host ""
-Write-Host "Press Ctrl+C or close this window to stop." -ForegroundColor Gray
-
-# Open browser
-Start-Process "http://localhost:5173"
-
-# Wait
-Wait-Process -Id $backend.Id, $frontend.Id
+$modelDir = Join-Path $PSScriptRoot '.realkyc\model'
+$weights = Join-Path $modelDir 'qwen2.5-0.5b-instruct-q4_k_m.gguf'
+$server = Join-Path $modelDir 'llama\llama-server.exe'
+$localModel = $null
+try {
+    if ((Test-Path -LiteralPath $weights) -and (Test-Path -LiteralPath $server)) {
+        $listener = Get-NetTCPConnection -LocalPort 8081 -State Listen -ErrorAction SilentlyContinue
+        if (-not $listener) {
+            $env:REALKYC_SLM_KEY = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
+            $env:LLAMA_API_KEY = $env:REALKYC_SLM_KEY
+            $modelArgs = @('--host','127.0.0.1','--port','8081','--model',('"' + $weights + '"'),
+                '--alias','qwen2.5-0.5b-instruct','--no-ui','--ctx-size','1024',
+                '--n-gpu-layers','0','--parallel','1','--threads','4')
+            $localModel = Start-Process -FilePath $server -ArgumentList $modelArgs -PassThru -WindowStyle Hidden
+        }
+    } else {
+        Write-Host 'Optional SLM setup on Windows x64: .\setup-model.ps1'
+    }
+    Write-Host 'Open RealKYC at http://127.0.0.1:8000'
+    Run $python @('backend/main.py')
+} finally {
+    if ($localModel -and -not $localModel.HasExited) {
+        Stop-Process -Id $localModel.Id
+    }
+}
