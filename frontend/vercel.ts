@@ -6,10 +6,10 @@ if (renderUrl) {
   if (render.protocol !== 'https:' || render.username || render.password || render.pathname !== '/' || render.search || render.hash) {
     throw new Error('REALKYC_RENDER_URL must be an HTTPS origin without a path.')
   }
-  rewrites.push({ source: '/api/:path*', destination: `${render.origin}/api/:path*` })
+  rewrites.push({ source: '/api/:path(.*)', destination: `${render.origin}/api/:path` })
 }
 
-rewrites.push({ source: '/:path((?!api(?:/|$)|assets(?:/|$)).*)', destination: '/index.html' })
+rewrites.push({ source: '/((?!api(?:/|$)|assets(?:/|$)).*)', destination: '/index.html' })
 
 export const config = {
   framework: 'vite',
