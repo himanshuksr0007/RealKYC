@@ -74,7 +74,7 @@ function CapabilityStrip() {
   </section>
 }
 
-function Landing({ user, go }) {
+function Landing({ go }) {
   const [stage, setStage] = useState(0)
   const gesture = useRef(null)
   const skipClick = useRef(false)
@@ -169,7 +169,7 @@ function Landing({ user, go }) {
 
       <CapabilityStrip />
       <WorkflowPreview stage={stage} setStage={setStage}
-        demoLink={<Link className="button primary" to="/dashboard" go={go}>Open demo workspace</Link>} />
+        startLink={<Link className="button primary" to="/verify" go={go}>Start verification</Link>} />
       <section id="identity" className="section wrap identity-feature">
         <div>
           <p className="eyebrow">IDENTITY SUITE</p><h2>Verify the evidence behind an ID.</h2>
@@ -189,10 +189,6 @@ function Landing({ user, go }) {
       </section>
       <WorkflowMap start={<Link className="button primary" to="/studio" go={go}>Open workflow studio</Link>} />
 
-      <section id="demo" className="wrap section privacy-band">
-        <div><p className="eyebrow">CLASSROOM DEMO</p><h2>See a complete audit.</h2><p>Try a labeled sample in the dashboard without turning on the camera or uploading a document.</p></div>
-        <Link className="button primary" to="/dashboard" go={go}>{user ? 'Open dashboard' : 'Open demo workspace'}</Link>
-      </section>
     </main>
   )
 }
@@ -236,16 +232,6 @@ function RecordList({ records, go }) {
 
 function Dashboard({ user, go }) {
   const { data, error } = useLoad('/audits')
-  const [busy, setBusy] = useState(false)
-  const [demoError, setDemoError] = useState('')
-  async function demo() {
-    setBusy(true)
-    setDemoError('')
-    try {
-      const record = await post('/demo')
-      go('/audits/' + record.audit_id)
-    } catch (problem) { setDemoError(problem.message); setBusy(false) }
-  }
   return <main id="main" className="wrap workspace">
     <div className="workspace-heading"><div><p className="eyebrow">WORKSPACE</p><h1>Welcome, {user.name}.</h1><p>Start a session or pick up a completed audit.</p></div>
       <Link className="button primary" to="/verify" go={go}>New verification</Link>
@@ -257,16 +243,9 @@ function Dashboard({ user, go }) {
       <div className="surface metric" data-glow><span>Needs review</span><strong>{data?.filter(row => row.verdict === 'REVIEW').length ?? '–'}</strong></div>
       <div className="surface metric" data-glow><span>Sample audits</span><strong>{data?.filter(row => row.sample).length ?? '–'}</strong></div>
     </div>
-    <div className="dashboard-grid">
-      <section className="surface panel"><div className="split"><h2>Recent activity</h2><Link to="/audits" go={go}>View audit log</Link></div>
-        {error ? <p className="error" role="alert">{error}</p> : data ? <RecordList records={data.slice(0, 6)} go={go} /> : <p role="status">Loading records…</p>}
-      </section>
-      <section className="surface panel demo" data-glow><span className="glyph" aria-hidden="true">◎</span><h2>Try a sample audit</h2>
-        <p>Run the verdict and signing flow with clearly labeled synthetic evidence.</p>
-        <button className="button secondary" disabled={busy} onClick={demo}>{busy ? 'Running sample…' : 'Run sample audit'}</button>
-        {demoError && <p className="error" role="alert">{demoError}</p>}
-      </section>
-    </div>
+    <section className="surface panel dashboard-activity"><div className="split"><h2>Recent activity</h2><Link to="/audits" go={go}>View audit log</Link></div>
+      {error ? <p className="error" role="alert">{error}</p> : data ? <RecordList records={data.slice(0, 6)} go={go} /> : <p role="status">Loading records…</p>}
+    </section>
   </main>
 }
 
@@ -471,7 +450,7 @@ export default function App() {
   }
 
   let screen
-  if (path === '/') screen = <Landing user={user} go={go} />
+  if (path === '/') screen = <Landing go={go} />
   else if (clerkRoutes.includes(path)) {
     const register = path === '/register'
     screen = <AuthLayout register={register}>
@@ -501,7 +480,7 @@ export default function App() {
       <div className="wrap topbar">
         <Brand go={go} />
         <nav aria-label="Main navigation">
-          {path === '/' && <><a className="landing-nav" href="#workflow">Workflow</a><a className="landing-nav" href="#onboarding">Flow map</a><a className="landing-nav" href="#demo">Sample audit</a></>}
+          {path === '/' && <><a className="landing-nav" href="#workflow">Workflow</a><a className="landing-nav" href="#onboarding">Flow map</a></>}
           {user ? <>
             <Link to="/dashboard" go={go} aria-current={path === '/dashboard' ? 'page' : undefined}>Dashboard</Link>
             <Link to="/audits" go={go} aria-current={path.startsWith('/audits') ? 'page' : undefined}>Audit log</Link>

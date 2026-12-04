@@ -1,4 +1,5 @@
 """Offline OCR and format-based extraction for supported Indian ID layouts."""
+import os
 import re
 import time
 import unicodedata
@@ -12,6 +13,7 @@ import numpy as np
 
 DocumentType = Literal["auto", "aadhaar", "pan", "passport", "dl"]
 OCR_LOCK = Lock()
+QUICK_SCAN_SIDE = 704
 
 PATTERNS = {
     "aadhaar": re.compile(r"(?<!\d)\d{4}[ \t]?\d{4}[ \t]?\d{4}(?!\d)"),
@@ -72,8 +74,9 @@ def engine():
 
     # Resize before detection and disable short-edge enlargement. RapidOCR's
     # detector selects its own limits in "max" mode.
+    # The hosted worker uses one inference thread to fit its CPU quota.
     return RapidOCR(
-        intra_op_num_threads=2,
+        intra_op_num_threads=int(os.getenv("REALKYC_OCR_THREADS", "2")),
         inter_op_num_threads=1,
         max_side_len=896,
         det_limit_type="max",
@@ -119,9 +122,8 @@ def extract(lines, requested, confidences=None):
 
 def read_aadhaar_name_near_birth(image, recognized):
     height, width = image.shape[:2]
-    for box, text, _ in recognized:
-        if not AADHAAR_ANCHOR.search(text) or not re.search(r"[0-9]", text):
-            continue
+    anchors = [row for row in recognized if AADHAAR_ANCHOR.search(row[1]) and re.search(r"[0-9]", row[1])]
+    for box, _, _ in sorted(anchors, key=lambda row: float(row[2]), reverse=True)[:2]:
         points = np.asarray(box)
         left, top = points.min(axis=0).astype(int)
         right, bottom = points.max(axis=0).astype(int)
@@ -132,8 +134,7 @@ def read_aadhaar_name_near_birth(image, recognized):
             continue
         scale = min(3, max(1, 34 / line_height))
         enlarged = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-        with OCR_LOCK:
-            rows, _ = engine()(enlarged, use_cls=False)
+        rows, _ = engine()(enlarged, use_cls=False)
         rows = rows or []
         fields = extract([row[1].strip() for row in rows], "aadhaar", [float(row[2]) for row in rows])
         if fields.get("full_name"):
@@ -141,18 +142,33 @@ def read_aadhaar_name_near_birth(image, recognized):
     return None
 
 
-def parse(image: np.ndarray, requested: DocumentType):
-    start = time.perf_counter()
-    with OCR_LOCK:
-        lines, _ = engine()(image, use_cls=False)
+def scan_fields(image, requested):
+    lines, _ = engine()(image, use_cls=False)
     recognized = lines or []
     fields = extract([item[1].strip() for item in recognized], requested, [float(item[2]) for item in recognized])
-    if fields["doc_type"] == "aadhaar" and not fields.get("full_name"):
-        if name := read_aadhaar_name_near_birth(image, recognized):
-            fields["full_name"] = name
     confidence = sum(float(item[2]) for item in recognized) / len(recognized) if recognized else 0
-    return {
-        **fields,
-        "confidence": round(confidence, 4),
-        "latency_ms": round((time.perf_counter() - start) * 1000, 1),
-    }
+    return {**fields, "confidence": round(confidence, 4)}, recognized
+
+
+def parse(image: np.ndarray, requested: DocumentType, *, minimum_confidence=0.55, name_matches=None):
+    start = time.perf_counter()
+    height, width = image.shape[:2]
+    scale = QUICK_SCAN_SIDE / max(height, width)
+
+    with OCR_LOCK:
+        if scale < 1 and min(height, width) * scale >= 32:
+            preview = cv2.resize(image, (max(1, round(width * scale)), max(1, round(height * scale))),
+                                 interpolation=cv2.INTER_AREA)
+            quick, _ = scan_fields(preview, requested)
+            if (quick.get("id_suffix") and quick.get("full_name") and quick.get("dob")
+                    and quick["confidence"] >= max(0.85, minimum_confidence)
+                    and (name_matches is None or name_matches(quick["full_name"]))):
+                return {**quick, "latency_ms": round((time.perf_counter() - start) * 1000, 1)}
+
+        fields, recognized = scan_fields(image, requested)
+        if (fields["doc_type"] == "aadhaar" and not fields.get("full_name")
+                and fields.get("id_suffix") and fields["confidence"] >= minimum_confidence):
+            if name := read_aadhaar_name_near_birth(image, recognized):
+                fields["full_name"] = name
+
+    return {**fields, "latency_ms": round((time.perf_counter() - start) * 1000, 1)}

@@ -21,7 +21,7 @@ const PREVIEWS = [
   },
 ]
 
-export default function WorkflowPreview({ stage, setStage, demoLink }) {
+export default function WorkflowPreview({ stage, setStage, startLink }) {
   const preview = PREVIEWS[stage]
   function moveTab(event) {
     const next = {
@@ -55,7 +55,7 @@ export default function WorkflowPreview({ stage, setStage, demoLink }) {
               <div className="preview-copy">
                 <h3>{preview.heading}</h3>
                 <ul className="preview-points">{preview.points.map(point => <li key={point}>{point}</li>)}</ul>
-                {demoLink}
+                {startLink}
               </div>
               <div className="preview-window surface" data-glow>
                 <div className="preview-window-bar"><span>REALKYC / {preview.tab.toUpperCase()}</span><span>ILLUSTRATIVE PREVIEW</span></div>

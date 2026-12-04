@@ -1,21 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { post } from '../api'
-import samplePan from '../assets/synthetic-pan.png'
 
 const DOCUMENT_TYPES = { aadhaar: 'Aadhaar', pan: 'PAN card', passport: 'Indian passport', dl: 'Indian driving licence' }
 
 async function prepareImage(file) {
-  if (file.type !== 'image/jpeg' || file.size < 1_000_000 || !window.createImageBitmap) return file
+  if (file.size < 600_000 || !window.createImageBitmap) return file
   let bitmap
   try {
     bitmap = await createImageBitmap(file)
-    const scale = 1800 / Math.max(bitmap.width, bitmap.height)
-    if (scale >= 1) return file
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(bitmap.width * scale))
     canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-    const context = canvas.getContext('2d')
+    const context = canvas.getContext('2d', { alpha: false })
     if (!context) return file
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
     context.imageSmoothingQuality = 'high'
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
     const resized = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92))
@@ -94,7 +94,6 @@ export default function IDUploadStep({ run, requireName, nextLabel, onComplete, 
     <>
       <h2>Scan a document</h2>
       <p>Use a well-lit photo with all four corners visible. Avoid glare and check that the number, name and date are readable.</p>
-      <p><a className="button secondary" href={samplePan} download="realkyc-synthetic-pan.png">Download synthetic PAN sample</a></p>
       <label className="field">Document type
         <select value={docType} disabled={loading} onChange={event => { setDocType(event.target.value); setResult(null) }}>
           <option value="auto">Detect automatically</option>

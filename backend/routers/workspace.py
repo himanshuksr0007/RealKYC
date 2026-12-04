@@ -126,13 +126,19 @@ def document(run_id: str, payload: Document, user=Depends(current_user)):
         require_first_stage(run, "document", "face")
         db.execute("UPDATE runs SET document = NULL WHERE id = ?", (run_id,))
     image = image_or_error(payload.image, 16_000_000, max_side=1600)
+    policy = run_policy(run)
+
+    def name_matches(name):
+        score = studio.name_similarity(payload.claimed_name, name)
+        return score is not None and score >= 0.88
+
     try:
-        data = id_parser.parse(image, payload.doc_type)
+        data = id_parser.parse(image, payload.doc_type, minimum_confidence=policy["minimum_ocr"],
+                               name_matches=name_matches if payload.claimed_name.strip() else None)
     except Exception:
         logger.exception("Local OCR inference failed")
         raise HTTPException(503, "The local OCR engine is unavailable. Check the backend setup and retry.")
     similarity = studio.name_similarity(payload.claimed_name, data.get("full_name") or "")
-    policy = run_policy(run)
     error = ""
     if not data.get("id_suffix") or data["confidence"] < policy["minimum_ocr"]:
         error = "Could not read the document number clearly. Upload a sharper photo and try again."
