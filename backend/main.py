@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import uvicorn
+from anyio import CapacityLimiter, WouldBlock
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -17,8 +18,9 @@ from storage import initialize
 
 
 @asynccontextmanager
-async def lifespan(_app):
+async def lifespan(app):
     initialize()
+    app.state.image_requests = CapacityLimiter(1)
     yield
 
 
@@ -54,7 +56,28 @@ async def protect_requests(request: Request, call_next):
             return JSONResponse({"detail": "A content length is required."}, status_code=411)
         if not length.isdecimal() or int(length) > 8_010_000:
             return JSONResponse({"detail": "Request is too large."}, status_code=413)
-    response = await call_next(request)
+    path = request.url.path.rstrip("/")
+    uses_image_model = request.method == "POST" and (
+        path == "/api/identity/face-compare"
+        or (path.startswith("/api/runs/") and path.rsplit("/", 1)[-1] in {"camera-attempt", "frame", "document"})
+    )
+    if uses_image_model:
+        # Limit admission before FastAPI buffers image bodies and decodes pixels.
+        image_requests = request.app.state.image_requests
+        try:
+            image_requests.acquire_nowait()
+        except WouldBlock:
+            return JSONResponse(
+                {"detail": "Another image is being processed. Please try again in a moment."},
+                status_code=503,
+                headers={"Retry-After": "1"},
+            )
+        try:
+            response = await call_next(request)
+        finally:
+            image_requests.release()
+    else:
+        response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=(self)"

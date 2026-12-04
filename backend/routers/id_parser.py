@@ -9,7 +9,6 @@ from typing import Literal
 
 import cv2
 import numpy as np
-from rapidocr_onnxruntime import RapidOCR
 
 DocumentType = Literal["auto", "aadhaar", "pan", "passport", "dl"]
 OCR_LOCK = Lock()
@@ -69,7 +68,17 @@ def aadhaar_name(lines, confidences):
 
 @lru_cache(maxsize=1)
 def engine():
-    return RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+    from rapidocr_onnxruntime import RapidOCR
+
+    # Resize before detection and disable short-edge enlargement. RapidOCR's
+    # detector selects its own limits in "max" mode.
+    return RapidOCR(
+        intra_op_num_threads=2,
+        inter_op_num_threads=1,
+        max_side_len=896,
+        det_limit_type="max",
+        rec_batch_num=1,
+    )
 
 
 def extract(lines, requested, confidences=None):
@@ -134,10 +143,6 @@ def read_aadhaar_name_near_birth(image, recognized):
 
 def parse(image: np.ndarray, requested: DocumentType):
     start = time.perf_counter()
-    h, w = image.shape[:2]
-    if max(h, w) > 1600:
-        ratio = 1600 / max(h, w)
-        image = cv2.resize(image, (max(1, round(w * ratio)), max(1, round(h * ratio))), interpolation=cv2.INTER_AREA)
     with OCR_LOCK:
         lines, _ = engine()(image, use_cls=False)
     recognized = lines or []

@@ -4,7 +4,7 @@ import logging
 import time
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from images import MAX_IMAGE, decode_image
@@ -51,27 +51,15 @@ def get_existing(db, run_id, user_id):
     return db.execute("SELECT * FROM audits WHERE run_id = ? AND user_id = ?", (run_id, user_id)).fetchone()
 
 
-def image_or_error(data, max_pixels):
+def image_or_error(data, max_pixels, *, max_side=None):
     try:
-        return decode_image(data, max_pixels)
+        return decode_image(data, max_pixels, max_side=max_side)
     except ValueError as error:
         raise HTTPException(422, str(error))
 
 
-def prepare_model(stage):
-    try:
-        if stage == "camera":
-            with liveness.FACE_LOCK:
-                liveness.landmarker()
-        else:
-            with id_parser.OCR_LOCK:
-                id_parser.engine()
-    except Exception:
-        logger.exception("Could not prepare the %s model", stage)
-
-
 @router.post("/runs", status_code=201)
-def start(background_tasks: BackgroundTasks, user=Depends(current_user)):
+def start(user=Depends(current_user)):
     run_id = str(uuid4())
     now = int(time.time())
     with database(write=True) as db:
@@ -79,7 +67,6 @@ def start(background_tasks: BackgroundTasks, user=Depends(current_user)):
         policy = studio.load_policy(db, user["id"])
         db.execute("INSERT INTO runs (id, user_id, expires, policy) VALUES (?, ?, ?, ?)",
                    (run_id, user["id"], now + 1800, canonical(policy)))
-    background_tasks.add_task(prepare_model, policy["capture_order"][0])
     return {"id": run_id, "workflow": policy}
 
 
@@ -109,7 +96,7 @@ def check_attempt(run, attempt):
 
 
 @router.post("/runs/{run_id}/frame")
-def frame(run_id: str, payload: Frame, background_tasks: BackgroundTasks, user=Depends(current_user)):
+def frame(run_id: str, payload: Frame, user=Depends(current_user)):
     with database() as db:
         run = get_run(db, run_id, user["id"])
         check_attempt(run, payload.attempt)
@@ -129,18 +116,16 @@ def frame(run_id: str, payload: Frame, background_tasks: BackgroundTasks, user=D
             (canonical(evidence) if done else None, None if finished else payload.attempt,
              None if finished else canonical(state), run_id),
         )
-    if done and run_policy(run)["capture_order"][0] == "camera":
-        background_tasks.add_task(prepare_model, "document")
     return {**result, "latency_ms": data["latency_ms"], "ready": done}
 
 
 @router.post("/runs/{run_id}/document")
-def document(run_id: str, payload: Document, background_tasks: BackgroundTasks, user=Depends(current_user)):
+def document(run_id: str, payload: Document, user=Depends(current_user)):
     with database(write=True) as db:
         run = get_run(db, run_id, user["id"])
         require_first_stage(run, "document", "face")
         db.execute("UPDATE runs SET document = NULL WHERE id = ?", (run_id,))
-    image = image_or_error(payload.image, 16_000_000)
+    image = image_or_error(payload.image, 16_000_000, max_side=1600)
     try:
         data = id_parser.parse(image, payload.doc_type)
     except Exception:
@@ -164,8 +149,6 @@ def document(run_id: str, payload: Document, background_tasks: BackgroundTasks, 
         latest = get_run(db, run_id, user["id"])
         require_first_stage(latest, "document", "face")
         db.execute("UPDATE runs SET document = ? WHERE id = ?", (canonical(evidence) if not error else None, run_id))
-    if not error and policy["capture_order"][0] == "document":
-        background_tasks.add_task(prepare_model, "camera")
     return {**data, "name_similarity": similarity, "ready": not error, "warning": error}
 
 
