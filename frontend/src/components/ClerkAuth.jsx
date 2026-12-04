@@ -1,26 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
 import { ClerkProvider, SignIn, SignUp, useAuth, useClerk, useUser } from '@clerk/react'
-import { dark } from '@clerk/ui/themes'
 import { api } from '../api'
-import { clerkKey, consumeAuthReturn } from '../authRoutes'
+import { clerkKey, consumeAuthReturn, rememberSession } from '../authRoutes'
 
 const signIn = '/login'
 const signUp = '/register'
 const appearance = {
-  theme: dark,
   options: { socialButtonsVariant: 'iconButton' },
   variables: {
-    colorPrimary: '#ff5665',
-    colorPrimaryForeground: '#1e070c',
-    colorDanger: '#ff6e7b',
-    colorSuccess: '#ffc6ce',
-    colorWarning: '#f5a9b2',
-    colorBackground: '#171519',
-    colorInput: '#21171d',
-    colorInputForeground: '#f5f0f1',
-    colorForeground: '#f5f0f1',
-    colorMutedForeground: '#b3a8ad',
-    colorBorder: '#353035',
+    colorPrimary: '#205bb8',
+    colorPrimaryForeground: '#fff',
+    colorDanger: '#8d2538',
+    colorSuccess: '#126549',
+    colorWarning: '#7a490d',
+    colorBackground: '#fff',
+    colorInput: '#f4f8ff',
+    colorInputForeground: '#112945',
+    colorForeground: '#112945',
+    colorMutedForeground: '#4c6480',
+    colorBorder: '#d4e3f7',
     borderRadius: '0.65rem',
     fontSize: '0.875rem',
     spacing: '0.875rem',
@@ -70,6 +68,7 @@ function SessionTransition({ signingOut }) {
       return
     }
     if (!isSignedIn) {
+      rememberSession(false)
       location.replace(signIn)
       return
     }
@@ -85,7 +84,15 @@ function SessionTransition({ signingOut }) {
           token,
           signal: controller.signal,
         })
-        if (!controller.signal.aborted) location.replace(consumeAuthReturn())
+        try {
+          await api('/auth/me', { signal: controller.signal })
+        } catch (problem) {
+          if (problem.status === 401) throw new Error('Allow cookies for this site, then try opening your workspace again.')
+          throw problem
+        }
+        if (controller.signal.aborted) return
+        rememberSession(true)
+        location.replace(consumeAuthReturn())
       } catch (problem) {
         if (!controller.signal.aborted) setError(problem.message)
       }
@@ -103,7 +110,7 @@ function SessionTransition({ signingOut }) {
   </div>
 }
 
-function AuthContent({ register, signingOut }) {
+function AuthContent({ register, signingOut, restoring }) {
   const { isLoaded, isSignedIn } = useAuth()
   const [slow, setSlow] = useState(false)
   useEffect(() => {
@@ -112,27 +119,27 @@ function AuthContent({ register, signingOut }) {
     return () => clearTimeout(timeout)
   }, [isLoaded])
   if (!isLoaded) return <div aria-busy={!slow}>
-    <h2>{signingOut ? 'Signing out' : register ? 'Create an account' : 'Sign in'}</h2>
+    <h2>{signingOut ? 'Signing out' : restoring ? 'Restoring your session' : register ? 'Create an account' : 'Sign in'}</h2>
     {slow ? <>
       <p className="error" role="alert">Clerk is taking longer than expected.</p>
       <button className="button secondary" onClick={() => location.reload()}>Try again</button>
     </> : <div className="clerk-placeholder" aria-hidden="true" />}
   </div>
   if (signingOut) return <SessionTransition signingOut />
-  if (isSignedIn) return <SessionTransition />
+  if (isSignedIn || restoring) return <SessionTransition />
 
   return register
     ? <SignUp routing="hash" signInUrl={signIn} forceRedirectUrl={signUp} />
     : <SignIn routing="hash" signUpUrl={signUp} forceRedirectUrl={signIn} />
 }
 
-export default function ClerkAuth({ register, signingOut }) {
+export default function ClerkAuth({ register, signingOut, restoring }) {
   return (
     <ClerkProvider publishableKey={clerkKey} appearance={appearance} localization={localization} telemetry={false}
       signInUrl={signIn} signUpUrl={signUp} signInForceRedirectUrl={signIn}
       signUpForceRedirectUrl={signUp} afterSignOutUrl="/">
       <section className="surface form-card clerk-embedded" aria-label={register ? 'Create an account' : 'Sign in'}>
-        <AuthContent register={register} signingOut={signingOut} />
+        <AuthContent register={register} signingOut={signingOut} restoring={restoring} />
       </section>
     </ClerkProvider>
   )

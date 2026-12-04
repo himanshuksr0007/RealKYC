@@ -44,8 +44,8 @@ Render Free idles and uses ephemeral storage. Restarting or idling can erase dem
 ## Present the project
 
 1. Sign in with Clerk and open the dashboard.
-2. Choose **Run sample audit** to exercise the audit and signing flow using labeled synthetic evidence.
-3. Choose **New verification** for the live path. Agree to local processing, use even lighting and blink within five seconds of the camera prompt. Upload a clear sample ID image. For Aadhaar, use a close, sharp image of the front so the name and document number can be read. The parser accepts JPEG, PNG and WebP images up to 5.5 MB. For a synthetic PAN example, put `Name: SAMPLE TESTER`, `DOB: 01/02/1990` and `ABCDE1234F` on separate lines in an image.
+2. Choose **Run sample audit** to exercise the audit and signing flow using labeled synthetic evidence. On Windows, start with `.\start.ps1 -PolicyOnly` if you want the demo to use local rules without waiting for optional Qwen inference. Clerk sign-in still requires internet access.
+3. Choose **New verification** for the live path. Agree to local processing, use even lighting and blink within five seconds of the camera prompt. On the document step, download and upload the **synthetic PAN sample**, or use the [sample image](frontend/src/assets/synthetic-pan.png) directly. Select **PAN card** and enter `SAMPLE TESTER` if the workflow requires a claimed name. For Aadhaar, use a close, sharp image of the front so the name and document number can be read. The parser accepts JPEG, PNG and WebP images up to 5.5 MB.
 4. Run the audit, inspect the checks and download the JSON record. Use **Verify audit chain** on the audit log to check stored signatures.
 5. Open **Verification console** to try selfie comparison, fuzzy name matching, PAN format, Aadhaar number masking, consent-based location or signed Aadhaar XML.
 6. Open **Workflow studio** and drag the two capture stages or use the move buttons. Set the OCR threshold and optional evidence rules. Test a synthetic scenario, save, then start a new verification. In-progress sessions retain the policy revision they started with.

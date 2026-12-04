@@ -1,10 +1,13 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { api, hostedDemo, post } from './api'
-import { clerkKey, clerkRoutes, saveAuthReturn } from './authRoutes'
+import { clerkKey, clerkRoutes, hasSessionHint, rememberSession, saveAuthReturn } from './authRoutes'
 import LivenessStep from './components/LivenessStep'
 import IDUploadStep from './components/IDUploadStep'
 import WorkflowPreview from './components/WorkflowPreview'
 import WorkflowMap from './components/WorkflowMap'
+import brandMark from './assets/realkyc-mark.png'
+import panCardSpecimen from './assets/pan-card-specimen.jpg'
+import aadhaarCardSpecimen from './assets/aadhaar-card-specimen.png'
 
 const STAGES = [
   { key: 'camera', name: 'Camera screening', glyph: '⌗', detail: 'Local binary patterns and spatial frequencies measure face texture in the camera feed.' },
@@ -25,7 +28,7 @@ function Link({ to, go, children, ...props }) {
 }
 
 function Brand({ go }) {
-  return <Link className="brand" to="/" go={go} aria-label="RealKYC home"><span className="brand-icon" aria-hidden="true">⌗</span><span>REAL<b>KYC</b></span></Link>
+  return <Link className="brand" to="/" go={go} aria-label="RealKYC home"><img className="brand-icon" src={brandMark} width="34" height="34" alt="" /><span>REAL<b>KYC</b></span></Link>
 }
 
 function useMotion(root) {
@@ -63,18 +66,11 @@ function useMotion(root) {
   }, [root])
 }
 
-function CapabilityTicker() {
-  const [paused, setPaused] = useState(false)
-  return <section className="capability-ticker" aria-label="RealKYC capabilities" data-paused={paused}>
-    <div className="ticker-viewport">
-      <div className="ticker-track">
-        {[0, 1].map(copy => <ul key={copy} aria-hidden={copy === 1 || undefined}>
-          {CAPABILITIES.map(capability => <li key={capability}><i aria-hidden="true" />{capability}</li>)}
-        </ul>)}
-      </div>
-    </div>
-    <button type="button" className="ticker-toggle" aria-label={paused ? 'Play feature ticker' : 'Pause feature ticker'}
-      onClick={() => setPaused(!paused)}><span aria-hidden="true">{paused ? '▶' : 'Ⅱ'}</span></button>
+function CapabilityStrip() {
+  return <section className="capability-strip" aria-label="RealKYC capabilities">
+    <ul className="wrap">
+      {CAPABILITIES.map(capability => <li key={capability}><i aria-hidden="true" />{capability}</li>)}
+    </ul>
   </section>
 }
 
@@ -148,8 +144,15 @@ function Landing({ user, go }) {
                 event.preventDefault()
                 cycle(event.key === 'ArrowRight' ? 1 : -1)
               }}
-              aria-label={STAGES[stage].name + ' preview. Select next mode.'}>
-              <span className="scanner-image" aria-hidden="true" />
+              aria-label={STAGES[stage].key === 'document'
+                ? 'Document OCR preview with a sample PAN card. Select next mode.'
+                : STAGES[stage].name + ' preview. Select next mode.'}>
+              {STAGES[stage].key === 'document'
+                ? <span className="scanner-document" aria-hidden="true">
+                  <span className="scanner-document-label">Specimen</span>
+                  <span className="pan-specimen-card"><img src={panCardSpecimen} alt="" draggable={false} /></span>
+                </span>
+                : <span className="scanner-image" aria-hidden="true" />}
               <span className="scanner-target" aria-hidden="true"><i /><i /><i /><i /><span /></span>
               <span className="orb-caption"><strong>{STAGES[stage].name}</strong><span>Click or swipe to switch</span></span>
             </button>
@@ -164,7 +167,7 @@ function Landing({ user, go }) {
         </div>
       </section>
 
-      <CapabilityTicker />
+      <CapabilityStrip />
       <WorkflowPreview stage={stage} setStage={setStage}
         demoLink={<Link className="button primary" to="/dashboard" go={go}>Open demo workspace</Link>} />
       <section id="identity" className="section wrap identity-feature">
@@ -176,8 +179,11 @@ function Landing({ user, go }) {
         <div className="surface identity-feature-window">
           <div className="preview-window-bar"><span>REALKYC / IDENTITY</span><span>SYNTHETIC PREVIEW</span></div>
           <div className="identity-feature-preview">
-            <div className="preview-graphic preview-graphic-0"><span className="preview-focus" aria-hidden="true" /></div>
-            <div className="identity-preview-data"><strong>Document evidence</strong><p>PAN · •••• 234F</p><strong>Face comparison</strong><p>Similarity signal for review</p></div>
+            <figure className="preview-graphic aadhaar-preview document-specimen">
+              <img className="aadhaar-specimen-card" src={aadhaarCardSpecimen} width="503" height="320" alt="Front of the UIDAI Aadhaar PVC card sample with placeholder details" loading="lazy" />
+              <figcaption>Specimen</figcaption>
+            </figure>
+            <div className="identity-preview-data"><strong>Document evidence</strong><p>Aadhaar · XXXX XXXX 0000</p><strong>Face comparison</strong><p>Similarity signal for review</p></div>
           </div>
         </div>
       </section>
@@ -302,23 +308,26 @@ function AuditRecord({ id, go }) {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   const modelLabels = { presentation: 'Camera evidence', document: 'Document evidence', ownership: 'Face-to-ID ownership' }
+  const retryLabel = data?.retry_stage === 'camera' ? 'Retake the camera check' : 'Scan the document again'
   return <main id="main" className="wrap workspace">
     <Link to="/audits" go={go}>Back to audit log</Link>
     {error ? <p className="error" role="alert">{error}</p> : data ? <>
       <div className="workspace-heading">
         <div><p className="eyebrow">{data.sample ? 'SYNTHETIC SAMPLE' : 'VERIFICATION RECORD'}</p>
-          <h1>{data.verdict === 'REVIEW' ? 'Needs review' : 'Insufficient evidence'}</h1><p>{dateLabel(data.timestamp)}</p></div>
+          <h1>{data.verdict === 'REVIEW' ? 'Ready for human review' : 'More evidence needed'}</h1><p>{dateLabel(data.timestamp)}</p></div>
         <div className="actions">
           {data.retry_stage && <Link className="button primary" to="/verify" go={go}>Start a new verification</Link>}
           <button className="button secondary" onClick={download}>Download JSON</button>
         </div>
       </div>
       <div className="dashboard-grid">
-        <section className="surface panel"><h2>Evidence checks</h2><p>{data.rationale}</p>
+        <section className="surface panel"><h2>What happens next</h2>
+          <p>{data.retry_stage ? retryLabel + ' in a new verification.' : 'A reviewer must confirm that the document is authentic and belongs to the person shown.'}</p>
+          <h2>Evidence checks</h2>
           <ul className="checks">{data.checks.map(check => <li key={check.name}><span className={check.passed ? 'check-pass' : 'check-review'} aria-hidden="true">{check.passed ? '✓' : '!'}</span>
             <div><strong>{check.name}</strong><p>{check.detail}</p></div></li>)}</ul>
         </section>
-        <section className="surface panel"><h2>Audit integrity</h2>
+        <details className="surface panel audit-details"><summary>Technical details and signature</summary>
           <dl className="fields">
             <div><dt>Record ID</dt><dd>{data.audit_id}</dd></div>
             <div><dt>HMAC signature</dt><dd><code>{data.hash}</code></dd></div>
@@ -333,9 +342,8 @@ function AuditRecord({ id, go }) {
             {data.signals.blink_detected != null && <div><dt>Blink challenge</dt><dd>{data.signals.blink_detected ? 'Detected' : 'Unavailable'}</dd></div>}
             <div><dt>OCR confidence</dt><dd>{Math.round(data.signals.ocr_confidence * 100)}%</dd></div>
             {data.workflow && <div><dt>Workflow revision</dt><dd>{data.workflow.revision || 'Default'}</dd></div>}
-            {data.retry_stage && <div><dt>Suggested retry</dt><dd>{data.retry_stage === 'camera' ? 'Camera screening' : 'Document OCR'}</dd></div>}
           </dl>
-        </section>
+        </details>
       </div>
     </> : <p role="status">Loading audit…</p>}
   </main>
@@ -347,10 +355,21 @@ function Verify({ go }) {
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [sessionEnded, setSessionEnded] = useState(false)
+  const stageProgress = useRef(null)
+  useEffect(() => {
+    stageProgress.current?.focus()
+  }, [step, sessionEnded])
+
+  function handleError(problem) {
+    if (problem.status === 404) setSessionEnded(true)
+    else setError(problem.message)
+  }
+
   async function begin() {
     setBusy(true)
     setError('')
-    try { setRun(await post('/runs')); setStep(0) }
+    try { setRun(await post('/runs')); setStep(0); setSessionEnded(false) }
     catch (problem) { setError(problem.message) }
     finally { setBusy(false) }
   }
@@ -358,27 +377,33 @@ function Verify({ go }) {
     setBusy(true)
     setError('')
     try { go('/audits/' + (await post('/runs/' + run.id + '/audit')).audit_id) }
-    catch (problem) { setError(problem.message); setBusy(false) }
+    catch (problem) { handleError(problem); setBusy(false) }
   }
   const stages = run ? [...run.workflow.capture_order, 'audit'].map(key => STAGES.find(stage => stage.key === key)) : STAGES
   const current = stages[step]?.key
   const nextLabel = stages[step + 1]?.key === 'audit' ? 'Continue to audit'
     : stages[step + 1]?.key === 'camera' ? 'Continue to camera' : 'Continue to document'
   return <main id="main" className="wrap workspace">
-    <div className="workspace-heading"><div><p className="eyebrow">WORKSPACE</p><h1>New verification</h1><p>Capture camera and document evidence in one local session.</p></div>
+    <div className="workspace-heading"><div><p className="eyebrow">WORKSPACE</p><h1>New verification</h1><p>{hostedDemo ? 'Try camera and document checks with a synthetic ID.' : 'Capture camera and document evidence on this device.'}</p></div>
       <Link className="button secondary" to="/dashboard" go={go}>Exit session</Link>
     </div>
     <div className="verify-grid">
-      <ol className="verify-steps surface panel">{stages.map(({ name, glyph }, index) => <li key={name} aria-current={step === index ? 'step' : undefined}><span aria-hidden="true">{step > index ? '✓' : glyph}</span>{name}</li>)}</ol>
+      <ol className="verify-steps surface panel" aria-label="Verification steps">{stages.map(({ name, glyph }, index) => <li key={name} aria-current={step === index && !sessionEnded ? 'step' : undefined}><span aria-hidden="true">{step > index && !sessionEnded ? '✓' : glyph}</span><div>{name}{step > index && !sessionEnded && <small>Complete</small>}</div></li>)}</ol>
       <section className="surface panel flow" key={step}>
+        {sessionEnded && <>
+          <h2 ref={stageProgress} tabIndex={-1}>Verification session ended</h2>
+          <p>Start a new session to capture your evidence again.</p>
+          <button className="button primary" disabled={busy} onClick={begin}>{busy ? 'Starting…' : 'Start a new session'}</button>
+        </>}
+        {!sessionEnded && step >= 0 && <p className="step-progress" ref={stageProgress} tabIndex={-1}>Step {step + 1} of {stages.length} · {stages[step].name}</p>}
         {step === -1 && <>
-          <h2>Before you begin</h2><p>{hostedDemo ? 'RealKYC sends camera frames and the document image to the demo server for in-memory processing. Use a synthetic ID.' : 'RealKYC processes your camera frames and document image in memory on this device.'} Completed records retain anonymous check results and scores in your account’s audit log.</p>
+          <h2>Before you begin</h2><p>{hostedDemo ? 'RealKYC sends camera frames and the document image to the demo server for in-memory processing. Use a synthetic ID.' : 'RealKYC processes your camera frames and document image in memory on this device.'} Your audit log saves check results and scores.</p>
           <label className="consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /> <span>{hostedDemo ? 'I agree to send my camera frames and sample document image to the demo server.' : 'I agree to local processing of my camera frames and document image.'}</span></label>
           <button className="button primary" disabled={!consent || busy} onClick={begin}>{busy ? 'Starting…' : 'Begin verification'}</button>
         </>}
-        {current === 'camera' && <LivenessStep run={run.id} nextLabel={nextLabel} onComplete={() => setStep(step + 1)} />}
-        {current === 'document' && <IDUploadStep run={run.id} nextLabel={nextLabel} requireName={run.workflow.require_name_match} onComplete={() => setStep(step + 1)} />}
-        {current === 'audit' && <><h2>Run evidence audit</h2><p>The local audit checks camera and OCR signals and records a signed result. A local language model can flag where a reviewer should focus when the local model is available.</p>
+        {!sessionEnded && current === 'camera' && <LivenessStep run={run.id} nextLabel={nextLabel} onComplete={() => setStep(step + 1)} onSessionEnded={() => setSessionEnded(true)} />}
+        {!sessionEnded && current === 'document' && <IDUploadStep run={run.id} nextLabel={nextLabel} requireName={run.workflow.require_name_match} onComplete={() => setStep(step + 1)} onSessionEnded={() => setSessionEnded(true)} />}
+        {!sessionEnded && current === 'audit' && <><h2>Review and save your audit</h2><p>Your camera and document checks are complete. Save a signed record of the evidence for human review.</p>
           <button className="button primary" disabled={busy} onClick={audit}>{busy ? 'Auditing evidence…' : 'Run and save audit'}</button></>}
         {error && <p className="error" role="alert">{error}</p>}
       </section>
@@ -405,7 +430,11 @@ export default function App() {
   }
   useEffect(() => {
     const controller = new AbortController()
-    api('/auth/me', { signal: controller.signal }).then(setUser).catch(problem => {
+    api('/auth/me', { signal: controller.signal }).then(profile => {
+      if (controller.signal.aborted) return
+      rememberSession(true)
+      setUser(profile)
+    }).catch(problem => {
       if (!controller.signal.aborted) {
         setUser(null)
         if (problem.status !== 401) setSessionError(hostedDemo ? 'The verification server may be starting. Wait a minute, then reload.' : 'The local service is unavailable. Reload to reconnect.')
@@ -425,15 +454,19 @@ export default function App() {
   useEffect(() => {
     if (gated && user === null && !sessionError) {
       saveAuthReturn(path)
-      go('/login', true)
+      go(clerkKey && hasSessionHint() ? '/auth/complete' : '/login', true)
     }
   }, [gated, path, user, sessionError])
 
   async function logout() {
     try {
       await post('/auth/logout')
-      setUser(null)
-      go('/auth/sign-out')
+      rememberSession(false)
+      if (clerkKey) go('/auth/sign-out', true)
+      else {
+        setUser(null)
+        go('/', true)
+      }
     } catch (problem) { setSessionError(problem.message) }
   }
 
@@ -443,7 +476,7 @@ export default function App() {
     const register = path === '/register'
     screen = <AuthLayout register={register}>
       {clerkKey ? <Suspense fallback={<div className="surface form-card" aria-busy="true"><h2>{register ? 'Create an account' : 'Sign in'}</h2><div className="clerk-placeholder" aria-hidden="true" /></div>}>
-        <ClerkAuth key={path} register={register} signingOut={path === '/auth/sign-out'} />
+        <ClerkAuth key={path} register={register} signingOut={path === '/auth/sign-out'} restoring={path === '/auth/complete'} />
       </Suspense> : <section className="surface form-card"><h2>Sign-in unavailable</h2><p>Clerk has not been configured for this deployment.</p></section>}
     </AuthLayout>
   }

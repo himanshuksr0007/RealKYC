@@ -20,7 +20,7 @@ function messageFor(problem) {
   return problem.message || 'Could not capture camera evidence. Please try again.'
 }
 
-export default function LivenessStep({ run, nextLabel, onComplete }) {
+export default function LivenessStep({ run, nextLabel, onComplete, onSessionEnded }) {
   const video = useRef(null)
   const active = useRef(null)
   const [view, setView] = useState(WAITING)
@@ -45,6 +45,16 @@ export default function LivenessStep({ run, nextLabel, onComplete }) {
       setView({ phase: 'failed', message })
     }
 
+    function handleError(problem) {
+      if (signal.aborted) return
+      if (problem.status === 404) {
+        stop()
+        onSessionEnded()
+        return
+      }
+      fail(messageFor(problem))
+    }
+
     function showChallenge(remainingMs) {
       if (capture.deadline === null) {
         capture.deadline = performance.now() + remainingMs
@@ -58,7 +68,7 @@ export default function LivenessStep({ run, nextLabel, onComplete }) {
           fail(capture.warning || NO_BLINK)
           return
         }
-        const message = capture.warning || 'Please blink slowly'
+        const message = capture.warning || 'Blink once now'
         const seconds = Math.min(5, Math.ceil(remaining / 1000))
         setView(current => current.phase === 'blink' && current.message === message && current.seconds === seconds
           ? current : { phase: 'blink', message, seconds })
@@ -86,13 +96,14 @@ export default function LivenessStep({ run, nextLabel, onComplete }) {
       capture.watchdog = setTimeout(() => fail('No camera image was captured. Restart the camera and try again.'), 12000)
       await video.current.play()
       if (signal.aborted) return
-      setView({ phase: 'assessing', message: 'Look at the camera and center your face.' })
+      setView({ phase: 'starting', message: 'Connecting to the verification service…' })
       clearTimeout(capture.watchdog)
       capture.watchdog = setTimeout(() => fail('The camera check is taking too long to start. Please try again.'), 15000)
       const { result, error } = await attemptRequest
       if (signal.aborted) return
       if (error) throw error
       const { attempt } = result
+      setView({ phase: 'assessing', message: 'Checking lighting and framing…' })
       clearTimeout(capture.watchdog)
       capture.watchdog = setTimeout(() => fail(capture.warning || 'Could not capture usable camera evidence. Please try again.'), 15000)
 
@@ -132,19 +143,19 @@ export default function LivenessStep({ run, nextLabel, onComplete }) {
           }
           if (!signal.aborted) capture.frameTimer = setTimeout(tick, Math.max(0, 62 - (performance.now() - started)))
         } catch (problem) {
-          fail(messageFor(problem))
+          handleError(problem)
         }
       }
       tick()
     } catch (problem) {
-      fail(messageFor(problem))
+      handleError(problem)
     }
   }
 
   const running = ['starting', 'assessing', 'blink'].includes(view.phase)
   return <>
     <h2>Camera check</h2>
-    <p>Use even light, look into the camera, and blink when prompted.</p>
+    <p>Center your face in the frame with light in front of you. Keep your eyes open until the blink prompt appears.</p>
     <div className="viewfinder" data-phase={view.phase}>
       <video ref={video} muted playsInline autoPlay aria-label="Camera preview" />
       {view.image && <img className="camera-preview" src={view.image} alt="Frame accepted by the camera check" />}
@@ -152,7 +163,7 @@ export default function LivenessStep({ run, nextLabel, onComplete }) {
       <div className="camera-overlay">
         <strong role={view.phase === 'failed' ? 'alert' : 'status'}>{view.message}</strong>
         {view.phase === 'blink' && <span className="camera-countdown" aria-label="Time remaining">
-          Camera stops in <b>{view.seconds}s</b>
+          Time to blink <b>{view.seconds}s</b>
         </span>}
       </div>
     </div>

@@ -70,7 +70,7 @@ def make_verdict(run_id, face, document, *, sample=False, policy=None):
              "blink_detected": face.get("blink_detected", False),
              "document_type": document["doc_type"], "ocr_confidence": document["confidence"],
              "number_format_read": doc_ok, "identity_fields_read": fields_ok}
-    review = model_review(facts)
+    review = None if os.getenv("REALKYC_POLICY_ONLY") == "1" else model_review(facts)
     verdict = assessment["outcome"]
     return {
         "verdict": verdict,

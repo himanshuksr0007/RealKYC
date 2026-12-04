@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { post } from '../api'
+import samplePan from '../assets/synthetic-pan.png'
+
+const DOCUMENT_TYPES = { aadhaar: 'Aadhaar', pan: 'PAN card', passport: 'Indian passport', dl: 'Indian driving licence' }
 
 async function prepareImage(file) {
   if (file.type !== 'image/jpeg' || file.size < 1_000_000 || !window.createImageBitmap) return file
@@ -24,7 +27,7 @@ async function prepareImage(file) {
   }
 }
 
-export default function IDUploadStep({ run, requireName, nextLabel, onComplete }) {
+export default function IDUploadStep({ run, requireName, nextLabel, onComplete, onSessionEnded }) {
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState('')
   const [docType, setDocType] = useState('auto')
@@ -79,7 +82,9 @@ export default function IDUploadStep({ run, requireName, nextLabel, onComplete }
       setScanStatus('Reading document…')
       setResult(await post('/runs/' + run + '/document', { image, doc_type: docType, claimed_name: claimedName }, controller.signal))
     } catch (problem) {
-      if (!controller.signal.aborted) setError(problem.message)
+      if (controller.signal.aborted) return
+      if (problem.status === 404) onSessionEnded()
+      else setError(problem.message)
     } finally {
       if (!controller.signal.aborted) setLoading(false)
     }
@@ -88,12 +93,12 @@ export default function IDUploadStep({ run, requireName, nextLabel, onComplete }
   return (
     <>
       <h2>Scan a document</h2>
-      <p>Use a clear photo with the document number and identity fields visible.</p>
+      <p>Use a well-lit photo with all four corners visible. Avoid glare and check that the number, name and date are readable.</p>
+      <p><a className="button secondary" href={samplePan} download="realkyc-synthetic-pan.png">Download synthetic PAN sample</a></p>
       <label className="field">Document type
         <select value={docType} disabled={loading} onChange={event => { setDocType(event.target.value); setResult(null) }}>
-          <option value="auto">Detect automatically</option><option value="aadhaar">Aadhaar</option>
-          <option value="pan">PAN card</option><option value="passport">Indian passport</option>
-          <option value="dl">Indian driving licence</option>
+          <option value="auto">Detect automatically</option>
+          {Object.entries(DOCUMENT_TYPES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label>
       <label className="field">Claimed name {requireName ? '(required by workflow)' : '(optional)'}
@@ -106,19 +111,23 @@ export default function IDUploadStep({ run, requireName, nextLabel, onComplete }
         <input type="file" accept="image/jpeg,image/png,image/webp" disabled={loading} onChange={selectFile} />
       </label>
       {preview && <img className="document-preview" src={preview} alt="Selected document preview" />}
+      {loading && <p className="capture-status" role="status">{scanStatus} Keep this page open.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {result?.warning && <p className="error" role="alert">{result.warning}</p>}
-      {result && <dl className="fields" aria-live="polite">
-        <div><dt>Document type</dt><dd>{result.doc_type.toUpperCase()}</dd></div>
-        <div><dt>Masked number</dt><dd>{result.id_suffix ? (result.doc_type === 'aadhaar' ? 'XXXX XXXX ' : '•••• ') + result.id_suffix : 'Unreadable'}</dd></div>
-        <div><dt>Name</dt><dd>{result.full_name || 'Unreadable'}</dd></div>
-        <div><dt>Date of birth</dt><dd>{result.dob || 'Unreadable'}</dd></div>
-        <div><dt>OCR confidence</dt><dd>{Math.round(result.confidence * 100)}%</dd></div>
-        {result.name_similarity != null && <div><dt>Claimed name similarity</dt><dd>{Math.round(result.name_similarity * 100)}%</dd></div>}
-      </dl>}
+      {result && <section aria-label="Document scan results">
+        <p className="capture-status" role="status">{result.ready ? 'Document check complete. Review the extracted fields before continuing.' : 'Check the image and try another scan.'}</p>
+        <dl className="fields">
+          <div><dt>Document type</dt><dd>{DOCUMENT_TYPES[result.doc_type] || 'Unknown'}</dd></div>
+          <div><dt>Masked number</dt><dd>{result.id_suffix ? (result.doc_type === 'aadhaar' ? 'XXXX XXXX ' : '•••• ') + result.id_suffix : 'Unreadable'}</dd></div>
+          <div><dt>Name</dt><dd>{result.full_name || 'Unreadable'}</dd></div>
+          <div><dt>Date of birth</dt><dd>{result.dob || 'Unreadable'}</dd></div>
+          <div><dt>OCR confidence</dt><dd>{Math.round(result.confidence * 100)}%</dd></div>
+          {result.name_similarity != null && <div><dt>Claimed name similarity</dt><dd>{Math.round(result.name_similarity * 100)}%</dd></div>}
+        </dl>
+      </section>}
       <div className="actions">
-        <button className={'button ' + (result ? 'secondary' : 'primary')} disabled={!file || loading || (requireName && !claimedName.trim())} onClick={scan}>
-          {loading ? scanStatus : result ? 'Scan again' : 'Extract fields'}
+        <button className={'button ' + (result?.ready ? 'secondary' : 'primary')} disabled={!file || loading || (requireName && !claimedName.trim())} onClick={scan}>
+          {loading ? 'Scanning…' : result || (error && file) ? 'Scan again' : 'Scan document'}
         </button>
         {result?.ready && <button className="button primary" disabled={loading} onClick={onComplete}>{nextLabel}</button>}
       </div>

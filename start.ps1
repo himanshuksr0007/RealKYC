@@ -1,3 +1,5 @@
+param([switch]$PolicyOnly)
+
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $env:PYTHONDONTWRITEBYTECODE = '1'
@@ -32,8 +34,12 @@ $modelDir = Join-Path $PSScriptRoot '.realkyc\model'
 $weights = Join-Path $modelDir 'qwen2.5-0.5b-instruct-q4_k_m.gguf'
 $server = Join-Path $modelDir 'llama\llama-server.exe'
 $localModel = $null
+$previousPolicyOnly = $env:REALKYC_POLICY_ONLY
 try {
-    if ((Test-Path -LiteralPath $weights) -and (Test-Path -LiteralPath $server)) {
+    if ($PolicyOnly) {
+        $env:REALKYC_POLICY_ONLY = '1'
+        Write-Host 'Using local policy rules for audit review.'
+    } elseif ((Test-Path -LiteralPath $weights) -and (Test-Path -LiteralPath $server)) {
         $listener = Get-NetTCPConnection -LocalPort 8081 -State Listen -ErrorAction SilentlyContinue
         if (-not $listener) {
             $env:REALKYC_SLM_KEY = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
@@ -49,6 +55,7 @@ try {
     Write-Host 'Open RealKYC at http://127.0.0.1:8000'
     Run $python @('backend/main.py')
 } finally {
+    $env:REALKYC_POLICY_ONLY = $previousPolicyOnly
     if ($localModel -and -not $localModel.HasExited) {
         Stop-Process -Id $localModel.Id
     }

@@ -1,3 +1,5 @@
+import panCardSpecimen from '../assets/pan-card-specimen.jpg'
+
 const PREVIEWS = [
   {
     tab: 'Camera',
@@ -9,7 +11,7 @@ const PREVIEWS = [
     tab: 'Document',
     heading: 'Read the fields that matter.',
     points: ['Local OCR', 'Supported identity document formats', 'Masked document number'],
-    fields: [['Document type', 'PAN card'], ['Document number', '•••• 234F'], ['Date of birth', '01 Feb 1990']],
+    fields: [['Document type', 'PAN card'], ['Document number', '•••• 234A'], ['Date of birth', 'DD/MM/YYYY (placeholder)']],
   },
   {
     tab: 'Audit',
@@ -58,11 +60,16 @@ export default function WorkflowPreview({ stage, setStage, demoLink }) {
               <div className="preview-window surface" data-glow>
                 <div className="preview-window-bar"><span>REALKYC / {preview.tab.toUpperCase()}</span><span>ILLUSTRATIVE PREVIEW</span></div>
                 <div className="preview-window-content">
-                  <div className={'preview-graphic preview-graphic-' + index} aria-hidden="true">
-                    {index === 0 ? <span className="preview-focus" /> : index === 1
-                      ? <div className="preview-id"><span>DEMO ID</span><i /><i /><i /></div>
-                      : <div className="preview-seal">✓</div>}
-                  </div>
+                  {index === 1 ? (
+                    <figure className="preview-graphic document-specimen">
+                      <span className="pan-specimen-card"><img src={panCardSpecimen} alt="Front of the published PAN card sample with placeholder details" /></span>
+                      <figcaption>Specimen</figcaption>
+                    </figure>
+                  ) : (
+                    <div className={'preview-graphic preview-graphic-' + index} aria-hidden="true">
+                      {index === 0 ? <span className="preview-focus" /> : <div className="preview-seal">✓</div>}
+                    </div>
+                  )}
                   <dl className="preview-fields">
                     {preview.fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
                   </dl>
